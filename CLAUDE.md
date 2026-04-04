@@ -51,6 +51,6 @@ imap-tool mcp   # stdio server for Claude Desktop / MCP clients
 - **JSON output** — all CLI commands emit JSON to stdout for machine consumption
 - **MCP server** — `imap-tool mcp` exposes the same operations as MCP tools with typed schemas, persistent connection
 - **No database** — stateless, operates directly on IMAP
-- **Env + flags** — connection config from IMAP_HOST/USERNAME/PASSWORD env vars, overridable with --host/--username/--password flags
+- **Env + flags** — connection config from IMAP_HOST/USERNAME/PASSWORD env vars, overridable with --host/--username/--password-file flags
 - **Non-destructive reads** — all fetches use BODY.PEEK[] to avoid marking as read
 - **Event-driven watch** — `watch` command uses IMAP IDLE, emits NDJSON events, auto-reconnects with exponential backoff

@@ -22,7 +22,7 @@ export IMAP_USERNAME="user@example.com"
 export IMAP_PASSWORD="secret"
 ```
 
-All connection settings can be overridden with CLI flags (`--host`, `--username`, `--password`, `--port`, `--no-ssl`).
+All connection settings can be overridden with CLI flags (`--host`, `--username`, `--password-file`, `--port`, `--no-ssl`).
 
 | Variable | Default | Description |
 |---|---|---|
