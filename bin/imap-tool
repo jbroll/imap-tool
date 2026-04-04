@@ -1,0 +1,7 @@
+#!/bin/sh
+# Resolve the real path of this script (follows symlinks)
+REAL="$(readlink -f "$0")"
+DIR="$(dirname "$REAL")"
+VENV="$DIR/../venv"
+
+exec "$VENV/bin/python" -m imap_tool "$@"
