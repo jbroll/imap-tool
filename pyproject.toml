@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "imap-tool"
+version = "0.1.0"
+description = "Standalone IMAP command-line tool for agents and automation"
+requires-python = ">=3.11"
+dependencies = [
+    "imapclient>=2.3.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+]
+
+[project.scripts]
+imap-tool = "imap_tool.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["imap_tool*"]
