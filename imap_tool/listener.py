@@ -91,7 +91,7 @@ class ImapWatcher:
                 while self._running:
                     responses = client.idle_check(folder, timeout=30)
                     for response in responses:
-                        if response[1] == b"EXISTS":
+                        if len(response) >= 2 and response[1] == b"EXISTS":
                             new_uids = client.get_new_uids_since(
                                 folder, self._last_uids.get(folder, 0)
                             )
