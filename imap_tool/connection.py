@@ -17,6 +17,7 @@ class ImapConfig:
     username: str = ""
     password: str = field(default="", repr=False)
     use_ssl: bool = True
+    timeout: int = 30
 
     @classmethod
     def from_env(cls, **overrides) -> "ImapConfig":

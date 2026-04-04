@@ -32,6 +32,7 @@ class ImapClient:
             self.config.host,
             port=self.config.port,
             ssl=self.config.use_ssl,
+            timeout=self.config.timeout,
         )
         self._client.login(self.config.username, self.config.password)
 
