@@ -189,7 +189,7 @@ def cmd_watch(args) -> None:
     try:
         asyncio.run(watcher.watch())
     except KeyboardInterrupt:
-        watcher.stop()
+        pass  # Signal handler in watcher.watch() handles graceful shutdown
 
 
 def cmd_raw(args) -> None:

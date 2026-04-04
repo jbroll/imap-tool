@@ -4,6 +4,7 @@ import asyncio
 import concurrent.futures
 import json
 import logging
+import signal
 import threading
 
 from .client import ImapClient
@@ -49,7 +50,20 @@ class ImapWatcher:
             "folders": self.folders,
         })
 
-        tasks = [self._watch_folder(folder) for folder in self.folders]
+        loop = asyncio.get_event_loop()
+        tasks = [asyncio.ensure_future(self._watch_folder(f)) for f in self.folders]
+
+        def _handle_signal():
+            self.stop()
+            for t in tasks:
+                t.cancel()
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, _handle_signal)
+            except NotImplementedError:
+                pass  # Windows doesn't support add_signal_handler
+
         try:
             await asyncio.gather(*tasks)
         except asyncio.CancelledError:
