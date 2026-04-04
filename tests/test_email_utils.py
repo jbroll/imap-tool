@@ -5,6 +5,9 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
 from imap_tool.email_utils import (
+    _MAX_PARSE_SIZE,
+    _parse_csv_summary,
+    _parse_json_summary,
     decode_mime_header,
     extract_attachments,
     extract_body,
@@ -164,3 +167,35 @@ class TestParseEmail:
         raw = self._make_raw(subject="=?utf-8?B?SGVsbG8gV29ybGQ=?=")
         result = parse_email(raw, "INBOX", 1)
         assert result["subject"] == "Hello World"
+
+
+class TestAttachmentParserBounds:
+    """Test that attachment parsers truncate input before parsing."""
+
+    def test_json_summary_truncates_large_input(self):
+        # Create JSON larger than _MAX_PARSE_SIZE
+        large_json = '{"key": "' + "x" * (_MAX_PARSE_SIZE + 1000) + '"}'
+        # Should not raise, and should produce some output
+        result = _parse_json_summary(large_json)
+        assert isinstance(result, str)
+        assert len(result) > 0
+
+    def test_csv_summary_truncates_large_input(self):
+        # Create CSV larger than _MAX_PARSE_SIZE
+        header = "col1,col2,col3\n"
+        row = "a" * 100 + "," + "b" * 100 + "," + "c" * 100 + "\n"
+        large_csv = header + row * (_MAX_PARSE_SIZE // len(row) + 100)
+        assert len(large_csv) > _MAX_PARSE_SIZE
+        result = _parse_csv_summary(large_csv)
+        assert isinstance(result, str)
+        assert "col1" in result
+
+    def test_json_summary_normal_input(self):
+        result = _parse_json_summary('{"name": "test", "count": 42}')
+        assert "name" in result
+        assert "test" in result
+
+    def test_csv_summary_normal_input(self):
+        result = _parse_csv_summary("name,age\nAlice,30\nBob,25\n")
+        assert "name" in result
+        assert "Rows: 2" in result

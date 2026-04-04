@@ -178,9 +178,12 @@ def _parse_ics_summary(ics_text: str) -> str:
     return "\n".join(lines) if lines else "Calendar event"
 
 
+_MAX_PARSE_SIZE = 65536  # 64KB — limit input before parsing attachments
+
+
 def _parse_csv_summary(csv_text: str, max_rows: int = 3) -> str:
     try:
-        reader = csv.reader(io.StringIO(csv_text))
+        reader = csv.reader(io.StringIO(csv_text[:_MAX_PARSE_SIZE]))
         rows = list(reader)
         if not rows:
             return "Empty CSV"
@@ -200,7 +203,7 @@ def _parse_csv_summary(csv_text: str, max_rows: int = 3) -> str:
 
 def _parse_json_summary(json_text: str, max_keys: int = 10) -> str:
     try:
-        data = json.loads(json_text)
+        data = json.loads(json_text[:_MAX_PARSE_SIZE])
 
         def summarize(obj: object, depth: int = 0) -> str:
             if depth > 2:
