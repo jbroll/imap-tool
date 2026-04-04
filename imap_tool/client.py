@@ -111,6 +111,8 @@ class ImapClient:
 
     # --- Email listing ---
 
+    MAX_FETCH_LIMIT = 1000
+
     def fetch_uids(self, folder: str, limit: int | None = None) -> list[int]:
         """Fetch UIDs of messages in a folder (most recent last)."""
         self.select_folder(folder)
@@ -121,6 +123,7 @@ class ImapClient:
 
     def fetch_headers(self, folder: str, limit: int = 50) -> list[dict]:
         """Fetch email headers (subject, from, date, uid) for listing."""
+        limit = min(limit, self.MAX_FETCH_LIMIT)
         uids = self.fetch_uids(folder, limit=limit)
         if not uids:
             return []
