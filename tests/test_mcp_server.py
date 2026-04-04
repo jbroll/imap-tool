@@ -132,20 +132,31 @@ class TestMcpTools:
 class TestReconnection:
     """Test auto-reconnect on connection errors."""
 
-    def test_reconnect_on_connection_error(self, mock_client):
-        from imap_tool.mcp_server import list_folders
+    def test_reconnect_on_connection_error(self):
+        """Verify reconnect creates a new client and retries on that client."""
+        from imap_tool.mcp_server import list_emails
 
-        # First call raises connection error, second succeeds
-        mock_client.list_folders.side_effect = [
-            OSError("Connection reset by peer"),
-            ["INBOX"],
-        ]
-        mock_client.folder_status.return_value = {
-            "folder": "INBOX", "messages": 0, "recent": 0, "unseen": 0,
-        }
+        old_client = MagicMock()
+        old_client.fetch_headers.side_effect = OSError("Connection reset by peer")
 
-        with patch("imap_tool.mcp_server._reconnect") as reconnect:
-            reconnect.return_value = mock_client
-            result = list_folders()
+        new_client = MagicMock()
+        new_client.fetch_headers.return_value = [{"uid": 1, "subject": "Hello"}]
+
+        with patch("imap_tool.mcp_server._get_client") as get_client, \
+             patch("imap_tool.mcp_server._reconnect") as reconnect:
+            get_client.return_value = old_client
+            reconnect.return_value = new_client
+
+            result = list_emails("INBOX", limit=5)
             assert len(result) == 1
             reconnect.assert_called_once()
+            # The retry must call the NEW client, not the old one
+            new_client.fetch_headers.assert_called_once_with("INBOX", limit=5)
+
+    def test_non_connection_error_not_retried(self, mock_client):
+        from imap_tool.mcp_server import read_email
+
+        mock_client.fetch_email.side_effect = ValueError("bad uid")
+
+        with pytest.raises(ValueError, match="bad uid"):
+            read_email("INBOX", 42)

@@ -55,15 +55,18 @@ def _reconnect() -> ImapClient:
     return _get_client()
 
 
-def _with_reconnect(fn, *args, **kwargs):
-    """Execute fn with one automatic reconnect on connection failure."""
+def _with_reconnect(method_name: str, *args, **kwargs):
+    """Execute a client method with one automatic reconnect on connection failure."""
+    client = _get_client()
+    fn = getattr(client, method_name)
     try:
         return fn(*args, **kwargs)
     except Exception as e:
         msg = str(e).lower()
         if any(w in msg for w in ("connect", "socket", "eof", "broken pipe", "reset", "timed out")):
             logger.info("Connection lost, reconnecting...")
-            _reconnect()
+            client = _reconnect()
+            fn = getattr(client, method_name)
             return fn(*args, **kwargs)
         raise
 
@@ -76,11 +79,10 @@ def list_folders() -> list[dict[str, Any]]:
 
     Returns a list of objects with: folder, messages, recent, unseen.
     """
-    client = _get_client()
-    folders = _with_reconnect(client.list_folders)
+    folders = _with_reconnect("list_folders")
     results = []
     for folder in sorted(folders):
-        status = client.folder_status(folder)
+        status = _with_reconnect("folder_status", folder)
         results.append(status)
     return results
 
@@ -95,8 +97,7 @@ def list_emails(folder: str, limit: int = 50) -> list[dict[str, Any]]:
 
     Returns a list of objects with: uid, message_id, subject, from, to, date, flags.
     """
-    client = _get_client()
-    return _with_reconnect(client.fetch_headers, folder, limit=limit)
+    return _with_reconnect("fetch_headers", folder, limit=limit)
 
 
 @mcp.tool()
@@ -110,8 +111,7 @@ def read_email(folder: str, uid: int) -> dict[str, Any]:
     Returns: uid, message_id, subject, from, to, date, body, attachments, flags.
     Non-destructive (does not mark as read).
     """
-    client = _get_client()
-    result = _with_reconnect(client.fetch_email, uid, folder)
+    result = _with_reconnect("fetch_email", uid, folder)
     if result is None:
         return {"error": f"UID {uid} not found in {folder}"}
     return result
@@ -127,8 +127,7 @@ def search_emails(folder: str, query: str) -> list[dict[str, Any]]:
 
     Returns matching emails with: uid, message_id, subject, from, date, flags.
     """
-    client = _get_client()
-    return _with_reconnect(client.search_text, folder, query)
+    return _with_reconnect("search_text", folder, query)
 
 
 @mcp.tool()
@@ -140,8 +139,7 @@ def move_email(folder: str, uid: int, dest: str) -> dict[str, Any]:
         uid: Email UID
         dest: Destination folder (created if it doesn't exist)
     """
-    client = _get_client()
-    _with_reconnect(client.move_email, uid, folder, dest)
+    _with_reconnect("move_email", uid, folder, dest)
     return {"ok": True, "action": "move", "uid": uid, "from": folder, "to": dest}
 
 
@@ -154,8 +152,7 @@ def copy_email(folder: str, uid: int, dest: str) -> dict[str, Any]:
         uid: Email UID
         dest: Destination folder (created if it doesn't exist)
     """
-    client = _get_client()
-    _with_reconnect(client.copy_email, uid, folder, dest)
+    _with_reconnect("copy_email", uid, folder, dest)
     return {"ok": True, "action": "copy", "uid": uid, "from": folder, "to": dest}
 
 
@@ -167,8 +164,7 @@ def delete_email(folder: str, uid: int) -> dict[str, Any]:
         folder: Folder containing the email
         uid: Email UID
     """
-    client = _get_client()
-    _with_reconnect(client.delete_email, uid, folder)
+    _with_reconnect("delete_email", uid, folder)
     return {"ok": True, "action": "delete", "uid": uid, "folder": folder}
 
 
@@ -184,8 +180,7 @@ def flag_email(folder: str, uid: int, action: str, flags: list[str]) -> dict[str
 
     Returns current flags after the change.
     """
-    client = _get_client()
-    current = _with_reconnect(client.flag_email, uid, folder, flags, action)
+    current = _with_reconnect("flag_email", uid, folder, flags, action)
     return {
         "ok": True, "uid": uid, "folder": folder,
         "action": action, "flags_changed": flags, "flags_current": current,
@@ -201,8 +196,7 @@ def create_folder(folder: str) -> dict[str, Any]:
 
     No-op if the folder already exists.
     """
-    client = _get_client()
-    created = _with_reconnect(client.create_folder, folder)
+    created = _with_reconnect("create_folder", folder)
     return {"ok": True, "folder": folder, "created": created, "existed": not created}
 
 
@@ -213,8 +207,7 @@ def delete_folder(folder: str) -> dict[str, Any]:
     Args:
         folder: Folder name to delete
     """
-    client = _get_client()
-    deleted = _with_reconnect(client.delete_folder, folder)
+    deleted = _with_reconnect("delete_folder", folder)
     if not deleted:
         return {"error": f"Folder does not exist: {folder}"}
     return {"ok": True, "folder": folder, "deleted": True}
