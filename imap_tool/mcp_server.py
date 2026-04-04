@@ -14,6 +14,8 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
+from imapclient.exceptions import IMAPClientAbortError
+
 from .client import ImapClient
 from .connection import ImapConfig
 
@@ -62,13 +64,23 @@ def _with_reconnect(method_name: str, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
     except Exception as e:
-        msg = str(e).lower()
-        if any(w in msg for w in ("connect", "socket", "eof", "broken pipe", "reset", "timed out")):
+        if _is_connection_error(e):
             logger.info("Connection lost, reconnecting...")
             client = _reconnect()
             fn = getattr(client, method_name)
             return fn(*args, **kwargs)
         raise
+
+
+_CONNECTION_KEYWORDS = ("connect", "socket", "eof", "broken pipe", "reset", "timed out")
+
+
+def _is_connection_error(e: Exception) -> bool:
+    """Determine if an exception indicates a lost connection."""
+    if isinstance(e, (OSError, ConnectionError, IMAPClientAbortError)):
+        return True
+    msg = str(e).lower()
+    return any(w in msg for w in _CONNECTION_KEYWORDS)
 
 
 # --- Tools ---

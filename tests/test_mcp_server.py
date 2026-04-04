@@ -181,3 +181,25 @@ class TestReconnection:
 
         with pytest.raises(ValueError, match="bad uid"):
             read_email("INBOX", 42)
+
+    def test_reconnect_on_imapclient_abort_error(self):
+        """IMAPClientAbortError should trigger reconnect."""
+        from imapclient.exceptions import IMAPClientAbortError
+        from imap_tool.mcp_server import list_emails
+
+        old_client = MagicMock()
+        old_client.fetch_headers.side_effect = IMAPClientAbortError(
+            "command FETCH illegal in state LOGOUT"
+        )
+
+        new_client = MagicMock()
+        new_client.fetch_headers.return_value = [{"uid": 1, "subject": "Recovered"}]
+
+        with patch("imap_tool.mcp_server._get_client") as get_client, \
+             patch("imap_tool.mcp_server._reconnect") as reconnect:
+            get_client.return_value = old_client
+            reconnect.return_value = new_client
+
+            result = list_emails("INBOX", limit=5)
+            assert len(result) == 1
+            reconnect.assert_called_once()
