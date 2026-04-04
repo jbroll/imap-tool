@@ -191,12 +191,14 @@ class ImapClient:
         self.select_folder(folder)
         return list(self.raw.search(criteria))
 
-    def search_text(self, folder: str, query: str) -> list[dict]:
+    def search_text(self, folder: str, query: str, limit: int = 200) -> list[dict]:
         """Search folder for text in subject/body, return matching email headers."""
+        limit = min(max(1, limit), self.MAX_FETCH_LIMIT)
         # IMAP TEXT search covers subject, body, and headers
         uids = self.search(folder, ["TEXT", query])
         if not uids:
             return []
+        uids = uids[-limit:]
 
         messages = self.raw.fetch(
             uids,

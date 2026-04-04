@@ -139,6 +139,16 @@ class TestEmailOperations:
         assert len(results) == 2
         mock_imapclient.search.assert_called_with(["TEXT", "hello"])
 
+    def test_search_text_limits_results(self, client, mock_imapclient):
+        """search_text should clamp results to the given limit."""
+        mock_imapclient.search.return_value = list(range(1, 501))
+        mock_imapclient.fetch.return_value = {}
+        client.search_text("INBOX", "broad query", limit=10)
+        # fetch should only be called with the last 10 UIDs
+        fetched_uids = mock_imapclient.fetch.call_args[0][0]
+        assert len(fetched_uids) == 10
+        assert fetched_uids == list(range(491, 501))
+
 
 class TestEmailManipulation:
     def test_move_email(self, client, mock_imapclient):
