@@ -105,6 +105,7 @@ class ImapClient:
 
     def folder_status(self, folder: str) -> dict:
         """Get folder status (messages, recent, unseen)."""
+        _validate_folder(folder)
         status = self.raw.folder_status(folder, ["MESSAGES", "RECENT", "UNSEEN"])
         return {
             "folder": folder,
