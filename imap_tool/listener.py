@@ -1,6 +1,7 @@
 """IMAP IDLE listener for event-driven email watching."""
 
 import asyncio
+import concurrent.futures
 import json
 import logging
 
@@ -102,7 +103,13 @@ class ImapWatcher:
                 client.disconnect()
 
         loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, run)
+        executor = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix=f"idle-{folder}",
+        )
+        try:
+            await loop.run_in_executor(executor, run)
+        finally:
+            executor.shutdown(wait=False)
 
     def _emit_new_email(self, client: ImapClient, folder: str, uid: int) -> None:
         """Emit a new_email event, optionally with full parsed content."""
