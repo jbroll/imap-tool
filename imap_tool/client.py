@@ -76,7 +76,7 @@ class ImapClient:
     def folder_exists(self, folder: str) -> bool:
         _validate_folder(folder)
         try:
-            self.raw.folder_status(folder, [b"MESSAGES"])
+            self.raw.folder_status(folder, ["MESSAGES"])
             return True
         except Exception:
             return False
