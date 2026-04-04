@@ -92,9 +92,11 @@ class ImapWatcher:
             try:
                 uids = client.fetch_uids(folder, limit=1)
                 self._last_uids[folder] = uids[-1] if uids else 0
+                # Select folder once; idle_check reuses the selected state
+                client.select_folder(folder)
 
                 while self._running:
-                    responses = client.idle_check(folder, timeout=30)
+                    responses = client.idle_check(timeout=30)
                     for response in responses:
                         if len(response) >= 2 and response[1] == b"EXISTS":
                             new_uids = client.get_new_uids_since(

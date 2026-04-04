@@ -304,9 +304,8 @@ class ImapClient:
             return [uid for uid in uids if uid > last_uid]
         return list(self.raw.search(["ALL"]))
 
-    def idle_check(self, folder: str, timeout: int = 30) -> list[tuple]:
-        """Wait for new messages using IMAP IDLE. Returns responses."""
-        self.select_folder(folder)
+    def idle_check(self, timeout: int = 30) -> list[tuple]:
+        """Wait for new messages using IMAP IDLE. Caller must select folder first."""
         self.raw.idle()
         try:
             return self.raw.idle_check(timeout=timeout)
