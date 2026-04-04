@@ -1,0 +1,14 @@
+pyproject.toml
+imap_tool/__init__.py
+imap_tool/__main__.py
+imap_tool/cli.py
+imap_tool/client.py
+imap_tool/connection.py
+imap_tool/email_utils.py
+imap_tool/listener.py
+imap_tool.egg-info/PKG-INFO
+imap_tool.egg-info/SOURCES.txt
+imap_tool.egg-info/dependency_links.txt
+imap_tool.egg-info/entry_points.txt
+imap_tool.egg-info/requires.txt
+imap_tool.egg-info/top_level.txt
