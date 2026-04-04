@@ -29,8 +29,10 @@ All connection settings can be overridden with CLI flags (`--host`, `--username`
 | `IMAP_HOST` | — | IMAP server hostname |
 | `IMAP_PORT` | 993 | IMAP server port |
 | `IMAP_USERNAME` | — | Login username |
-| `IMAP_PASSWORD` | — | Login password |
+| `IMAP_PASSWORD` | — | Login password (or use `--password-file`) |
 | `IMAP_SSL` | true | Use SSL (set to `false`/`0`/`no` to disable) |
+
+The `--password-file` flag reads a password from a file (or `-` for stdin), avoiding exposure in the process table or shell history. SSL connections enforce TLS 1.2 minimum. A 30-second connection timeout is applied by default.
 
 ## CLI Usage
 
