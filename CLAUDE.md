@@ -25,12 +25,31 @@ imap_tool/
 ├── client.py       # ImapClient — sync IMAP operations via IMAPClient
 ├── connection.py   # ImapConfig from env vars / CLI flags
 ├── listener.py     # ImapWatcher — IDLE-based folder monitoring, NDJSON events
+├── mcp_server.py   # MCP stdio server wrapping ImapClient as tools
 └── email_utils.py  # Email parsing: headers, body, attachments, MIME decoding
+```
+
+## Usage Modes
+
+### CLI (one-shot JSON commands)
+```bash
+imap-tool folders
+imap-tool emails INBOX --limit 10
+imap-tool read INBOX 42
+imap-tool search INBOX "invoice"
+imap-tool move INBOX 42 Archive
+imap-tool watch INBOX --full
+```
+
+### MCP server (persistent connection, tool discovery)
+```bash
+imap-tool mcp   # stdio server for Claude Desktop / MCP clients
 ```
 
 ## Design Principles
 
-- **JSON output** — all commands emit JSON to stdout for machine consumption
+- **JSON output** — all CLI commands emit JSON to stdout for machine consumption
+- **MCP server** — `imap-tool mcp` exposes the same operations as MCP tools with typed schemas, persistent connection
 - **No database** — stateless, operates directly on IMAP
 - **Env + flags** — connection config from IMAP_HOST/USERNAME/PASSWORD env vars, overridable with --host/--username/--password flags
 - **Non-destructive reads** — all fetches use BODY.PEEK[] to avoid marking as read

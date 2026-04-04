@@ -313,6 +313,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("folder", help="Folder name to delete")
     _add_connection_args(p)
 
+    # mcp
+    p = sub.add_parser("mcp",
+        help="Run as MCP stdio server (persistent connection, tool discovery)",
+        description="""\
+Run imap-tool as a Model Context Protocol (MCP) server on stdin/stdout.
+
+Exposes all IMAP operations as MCP tools with typed schemas for agent
+tool discovery. Maintains a persistent IMAP connection across calls.
+
+Configure in Claude Desktop or any MCP client:
+  {"command": "imap-tool", "args": ["mcp"]}
+
+Requires IMAP_HOST, IMAP_USERNAME, IMAP_PASSWORD environment variables.""")
+
     # watch
     p = sub.add_parser("watch",
         help="Watch folders for new emails (IMAP IDLE, outputs NDJSON events)",
@@ -344,6 +358,12 @@ def main() -> None:
     if not args.command:
         parser.print_help()
         sys.exit(0)
+
+    # MCP server runs separately — no connection args needed at parse time
+    if args.command == "mcp":
+        from .mcp_server import run_mcp_server
+        run_mcp_server()
+        return
 
     commands = {
         "folders": cmd_folders,
