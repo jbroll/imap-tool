@@ -47,6 +47,11 @@ class TestFolderOperations:
         assert client.folder_exists("INBOX") is True
         assert client.folder_exists("Nonexistent") is False
 
+    def test_folder_name_with_control_chars_rejected(self, client):
+        for bad_name in ["INBOX\r\nDELETE", "folder\x00name", "a\nb"]:
+            with pytest.raises(ValueError, match="control characters"):
+                client.select_folder(bad_name)
+
     def test_create_folder_new(self, client, mock_imapclient):
         mock_imapclient.list_folders.return_value = []
         assert client.create_folder("NewFolder") is True

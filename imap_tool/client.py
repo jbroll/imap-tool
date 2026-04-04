@@ -10,6 +10,13 @@ from .connection import ImapConfig
 from .email_utils import decode_mime_header, parse_email
 
 
+def _validate_folder(folder: str) -> str:
+    """Reject folder names with control characters to prevent IMAP injection."""
+    if any(c in folder for c in ('\r', '\n', '\x00')):
+        raise ValueError(f"Invalid folder name: contains control characters")
+    return folder
+
+
 class ImapClient:
     """Synchronous IMAP operations client.
 
@@ -57,13 +64,16 @@ class ImapClient:
         return [folder[2] for folder in folders]
 
     def select_folder(self, folder: str) -> dict:
+        _validate_folder(folder)
         return self.raw.select_folder(folder)
 
     def folder_exists(self, folder: str) -> bool:
+        _validate_folder(folder)
         return folder in self.list_folders()
 
     def create_folder(self, folder: str) -> bool:
         """Create a folder. Returns True if created, False if it already exists."""
+        _validate_folder(folder)
         if self.folder_exists(folder):
             return False
         self.raw.create_folder(folder)
@@ -71,6 +81,7 @@ class ImapClient:
 
     def delete_folder(self, folder: str) -> bool:
         """Delete a folder. Returns True if deleted, False if it didn't exist."""
+        _validate_folder(folder)
         if not self.folder_exists(folder):
             return False
         self.raw.delete_folder(folder)
@@ -78,6 +89,7 @@ class ImapClient:
 
     def ensure_folder(self, folder: str) -> None:
         """Create a folder if it doesn't exist."""
+        _validate_folder(folder)
         if not self.folder_exists(folder):
             self.raw.create_folder(folder)
 
