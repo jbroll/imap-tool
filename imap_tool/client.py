@@ -75,7 +75,11 @@ class ImapClient:
 
     def folder_exists(self, folder: str) -> bool:
         _validate_folder(folder)
-        return folder in self.list_folders()
+        try:
+            self.raw.folder_status(folder, [b"MESSAGES"])
+            return True
+        except Exception:
+            return False
 
     def create_folder(self, folder: str) -> bool:
         """Create a folder. Returns True if created, False if it already exists."""

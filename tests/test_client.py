@@ -41,10 +41,10 @@ class TestFolderOperations:
         assert folders == ["INBOX", "Sent", "Drafts"]
 
     def test_folder_exists(self, client, mock_imapclient):
-        mock_imapclient.list_folders.return_value = [
-            (b"", b"/", "INBOX"),
-        ]
+        mock_imapclient.folder_status.return_value = {b"MESSAGES": 5}
         assert client.folder_exists("INBOX") is True
+
+        mock_imapclient.folder_status.side_effect = Exception("No such folder")
         assert client.folder_exists("Nonexistent") is False
 
     def test_folder_name_with_control_chars_rejected(self, client):
@@ -53,22 +53,22 @@ class TestFolderOperations:
                 client.select_folder(bad_name)
 
     def test_create_folder_new(self, client, mock_imapclient):
-        mock_imapclient.list_folders.return_value = []
+        mock_imapclient.folder_status.side_effect = Exception("No such folder")
         assert client.create_folder("NewFolder") is True
         mock_imapclient.create_folder.assert_called_once_with("NewFolder")
 
     def test_create_folder_existing(self, client, mock_imapclient):
-        mock_imapclient.list_folders.return_value = [(b"", b"/", "Existing")]
+        mock_imapclient.folder_status.return_value = {b"MESSAGES": 0}
         assert client.create_folder("Existing") is False
         mock_imapclient.create_folder.assert_not_called()
 
     def test_delete_folder(self, client, mock_imapclient):
-        mock_imapclient.list_folders.return_value = [(b"", b"/", "ToDelete")]
+        mock_imapclient.folder_status.return_value = {b"MESSAGES": 0}
         assert client.delete_folder("ToDelete") is True
         mock_imapclient.delete_folder.assert_called_once_with("ToDelete")
 
     def test_delete_nonexistent_folder(self, client, mock_imapclient):
-        mock_imapclient.list_folders.return_value = []
+        mock_imapclient.folder_status.side_effect = Exception("No such folder")
         assert client.delete_folder("Ghost") is False
 
     def test_folder_status(self, client, mock_imapclient):
