@@ -80,6 +80,7 @@ def cmd_read(args) -> None:
         result = client.fetch_email(args.uid, args.folder)
         if result is None:
             _error(f"UID {args.uid} not found in {args.folder}")
+            return
         _output(result, args.pretty)
     finally:
         client.disconnect()
@@ -158,6 +159,7 @@ def cmd_delete_folder(args) -> None:
         deleted = client.delete_folder(args.folder)
         if not deleted:
             _error(f"Folder does not exist: {args.folder}")
+            return
         _output({"ok": True, "folder": args.folder, "deleted": True}, args.pretty)
     finally:
         client.disconnect()
@@ -182,6 +184,7 @@ def cmd_raw(args) -> None:
         raw = client.fetch_raw(args.uid, args.folder)
         if raw is None:
             _error(f"UID {args.uid} not found in {args.folder}")
+            return
         sys.stdout.buffer.write(raw)
     finally:
         client.disconnect()
