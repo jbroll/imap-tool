@@ -402,6 +402,6 @@ def main() -> None:
         if "LOGIN" in msg or "authentication" in msg.lower():
             _error("IMAP login failed — check IMAP_USERNAME and IMAP_PASSWORD")
         elif "connect" in msg.lower() or "socket" in msg.lower():
-            _error(f"Connection failed: {msg}")
+            _error(f"Connection failed — check IMAP_HOST and network")
         else:
-            _error(msg)
+            _error(f"{type(e).__name__}: {msg[:200]}")

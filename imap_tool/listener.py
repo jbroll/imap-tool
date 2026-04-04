@@ -69,7 +69,7 @@ class ImapWatcher:
                 self._emit({
                     "event": "error",
                     "folder": folder,
-                    "error": str(e),
+                    "error": f"{type(e).__name__}: {str(e)[:200]}",
                     "retry_in": delay,
                     "attempt": attempt + 1,
                 })
