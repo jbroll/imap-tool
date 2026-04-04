@@ -100,6 +100,27 @@ class TestMcpTools:
         assert result["ok"] is True
         assert "\\Seen" in result["flags_current"]
 
+    def test_flag_email_invalid_action(self, mock_client):
+        from imap_tool.mcp_server import flag_email
+
+        result = flag_email("INBOX", 42, "toggle", ["\\Seen"])
+        assert "error" in result
+        mock_client.flag_email.assert_not_called()
+
+    def test_list_emails_clamps_limit(self, mock_client):
+        from imap_tool.mcp_server import list_emails
+
+        mock_client.fetch_headers.return_value = []
+        list_emails("INBOX", limit=-5)
+        mock_client.fetch_headers.assert_called_once_with("INBOX", limit=1)
+
+    def test_list_emails_clamps_limit_high(self, mock_client):
+        from imap_tool.mcp_server import list_emails
+
+        mock_client.fetch_headers.return_value = []
+        list_emails("INBOX", limit=99999)
+        mock_client.fetch_headers.assert_called_once_with("INBOX", limit=1000)
+
     def test_create_folder(self, mock_client):
         from imap_tool.mcp_server import create_folder
 

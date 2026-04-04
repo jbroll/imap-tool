@@ -97,6 +97,7 @@ def list_emails(folder: str, limit: int = 50) -> list[dict[str, Any]]:
 
     Returns a list of objects with: uid, message_id, subject, from, to, date, flags.
     """
+    limit = max(1, min(limit, 1000))
     return _with_reconnect("fetch_headers", folder, limit=limit)
 
 
@@ -180,6 +181,8 @@ def flag_email(folder: str, uid: int, action: str, flags: list[str]) -> dict[str
 
     Returns current flags after the change.
     """
+    if action not in ("add", "remove"):
+        return {"error": f"action must be 'add' or 'remove', got {action!r}"}
     current = _with_reconnect("flag_email", uid, folder, flags, action)
     return {
         "ok": True, "uid": uid, "folder": folder,
