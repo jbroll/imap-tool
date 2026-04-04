@@ -215,4 +215,8 @@ def delete_folder(folder: str) -> dict[str, Any]:
 
 def run_mcp_server() -> None:
     """Run the MCP server on stdio."""
-    mcp.run(transport="stdio")
+    try:
+        mcp.run(transport="stdio")
+    finally:
+        if _client is not None:
+            _client.disconnect()
