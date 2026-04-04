@@ -10,6 +10,14 @@ from email.header import decode_header
 from email.utils import parsedate_to_datetime
 
 
+def _safe_decode(data: bytes, charset: str | None) -> str:
+    """Decode bytes with a charset, falling back to utf-8 on unknown encodings."""
+    try:
+        return data.decode(charset or "utf-8", errors="replace")
+    except (LookupError, TypeError):
+        return data.decode("utf-8", errors="replace")
+
+
 def decode_mime_header(header: str | None) -> str:
     """Decode a MIME-encoded email header (RFC 2047)."""
     if header is None:
@@ -18,7 +26,7 @@ def decode_mime_header(header: str | None) -> str:
     result = []
     for part, charset in decoded_parts:
         if isinstance(part, bytes):
-            result.append(part.decode(charset or "utf-8", errors="replace"))
+            result.append(_safe_decode(part, charset))
         else:
             result.append(part)
     return "".join(result)
@@ -35,8 +43,7 @@ def extract_body(msg: email.message.Message) -> str:
                     continue
                 payload = part.get_payload(decode=True)
                 if isinstance(payload, bytes):
-                    charset = part.get_content_charset() or "utf-8"
-                    return payload.decode(charset, errors="replace")
+                    return _safe_decode(payload, part.get_content_charset())
         for part in msg.walk():
             content_type = part.get_content_type()
             if content_type == "text/html":
@@ -45,13 +52,11 @@ def extract_body(msg: email.message.Message) -> str:
                     continue
                 payload = part.get_payload(decode=True)
                 if isinstance(payload, bytes):
-                    charset = part.get_content_charset() or "utf-8"
-                    return payload.decode(charset, errors="replace")
+                    return _safe_decode(payload, part.get_content_charset())
     else:
         payload = msg.get_payload(decode=True)
         if isinstance(payload, bytes):
-            charset = msg.get_content_charset() or "utf-8"
-            return payload.decode(charset, errors="replace")
+            return _safe_decode(payload, msg.get_content_charset())
     return ""
 
 
@@ -116,8 +121,7 @@ def extract_attachments(msg: email.message.Message) -> list[dict[str, str | None
             try:
                 payload = part.get_payload(decode=True)
                 if isinstance(payload, bytes):
-                    charset = part.get_content_charset() or "utf-8"
-                    text = payload.decode(charset, errors="replace")
+                    text = _safe_decode(payload, part.get_content_charset())
                     if content_type in ("text/calendar", "application/ics"):
                         text = _parse_ics_summary(text)
                     elif content_type == "text/csv":

@@ -37,6 +37,12 @@ class TestDecodeMimeHeader:
         assert "Hello" in result
         assert "Re:" in result
 
+    def test_unknown_charset_falls_back_to_utf8(self):
+        # Bogus charset should not crash, should fall back to utf-8
+        encoded = "=?x-unknown?Q?Hello?="
+        result = decode_mime_header(encoded)
+        assert "Hello" in result
+
 
 # --- Body extraction ---
 
