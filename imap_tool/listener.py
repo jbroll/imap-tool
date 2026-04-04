@@ -4,6 +4,7 @@ import asyncio
 import concurrent.futures
 import json
 import logging
+import threading
 
 from .client import ImapClient
 from .connection import ImapConfig
@@ -28,10 +29,13 @@ class ImapWatcher:
         self.full = full
         self._running = False
         self._last_uids: dict[str, int] = {}
+        self._emit_lock = threading.Lock()
 
     def _emit(self, event: dict) -> None:
-        """Write a JSON event to stdout."""
-        print(json.dumps(event, default=str), flush=True)
+        """Write a JSON event to stdout (thread-safe)."""
+        line = json.dumps(event, default=str)
+        with self._emit_lock:
+            print(line, flush=True)
 
     def _backoff(self, attempt: int) -> float:
         delay = self.INITIAL_RETRY_DELAY * (self.BACKOFF_MULTIPLIER ** attempt)
