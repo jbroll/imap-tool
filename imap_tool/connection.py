@@ -41,4 +41,4 @@ class ImapConfig:
         if not self.username:
             raise ValueError("IMAP username required (--username or IMAP_USERNAME)")
         if not self.password:
-            raise ValueError("IMAP password required (--password or IMAP_PASSWORD)")
+            raise ValueError("IMAP password required (--password-file or IMAP_PASSWORD)")

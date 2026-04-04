@@ -73,13 +73,13 @@ class TestParserStructure:
             "--host", "mail.test",
             "--port", "143",
             "--username", "alice",
-            "--password", "secret",
+            "--password-file", "/tmp/pw.txt",
             "--no-ssl",
         ])
         assert args.host == "mail.test"
         assert args.port == 143
         assert args.username == "alice"
-        assert args.password == "secret"
+        assert args.password_file == "/tmp/pw.txt"
         assert args.ssl is False
 
 

@@ -26,13 +26,25 @@ def _error(message: str) -> None:
     sys.exit(1)
 
 
+def _read_password_file(path: str) -> str:
+    """Read password from a file path, or stdin if path is '-'."""
+    if path == "-":
+        return sys.stdin.readline().rstrip("\n")
+    with open(path) as f:
+        return f.read().strip()
+
+
 def _get_config(args) -> ImapConfig:
     """Build ImapConfig from CLI args + environment."""
+    password = None
+    password_file = getattr(args, "password_file", None)
+    if password_file:
+        password = _read_password_file(password_file)
     config = ImapConfig.from_env(
         host=getattr(args, "host", None),
         port=getattr(args, "port", None),
         username=getattr(args, "username", None),
-        password=getattr(args, "password", None),
+        password=password,
         use_ssl=getattr(args, "ssl", None),
     )
     config.validate()
@@ -200,7 +212,7 @@ environment variables:
   IMAP_HOST       IMAP server hostname
   IMAP_PORT       IMAP server port (default: 993)
   IMAP_USERNAME   IMAP login username
-  IMAP_PASSWORD   IMAP login password
+  IMAP_PASSWORD   IMAP login password (or use --password-file)
   IMAP_SSL        Use SSL (default: true, set to false/0/no to disable)
 
 All commands output JSON to stdout (except 'raw' which outputs bytes).
@@ -214,7 +226,8 @@ def _add_connection_args(parser: argparse.ArgumentParser) -> None:
     conn.add_argument("--host", help="IMAP server hostname (or IMAP_HOST)")
     conn.add_argument("--port", type=int, help="IMAP server port (or IMAP_PORT)")
     conn.add_argument("--username", help="IMAP username (or IMAP_USERNAME)")
-    conn.add_argument("--password", help="IMAP password (or IMAP_PASSWORD)")
+    conn.add_argument("--password-file",
+                       help="File containing IMAP password (use - for stdin)")
     conn.add_argument("--no-ssl", dest="ssl", action="store_false", default=None,
                        help="Disable SSL")
     parser.add_argument("--pretty", "-p", action="store_true",
