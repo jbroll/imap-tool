@@ -1,9 +1,0 @@
-Metadata-Version: 2.4
-Name: imap-tool
-Version: 0.1.0
-Summary: Standalone IMAP command-line tool for agents and automation
-Requires-Python: >=3.11
-Requires-Dist: imapclient>=2.3.1
-Provides-Extra: dev
-Requires-Dist: pytest; extra == "dev"
-Requires-Dist: pytest-asyncio; extra == "dev"
