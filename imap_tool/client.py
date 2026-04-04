@@ -278,9 +278,9 @@ class ImapClient:
         msg_time: float | None = None,
     ) -> int | None:
         """Append a raw email to a folder. Returns UID if UIDPLUS supported."""
-        from datetime import datetime
+        from datetime import datetime, timezone
 
-        dt = datetime.fromtimestamp(msg_time) if msg_time else None
+        dt = datetime.fromtimestamp(msg_time, tz=timezone.utc) if msg_time else None
         result = self.raw.append(folder, raw_bytes, flags=flags, msg_time=dt)
 
         if isinstance(result, bytes):
