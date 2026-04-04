@@ -3,6 +3,7 @@
 import contextlib
 import email
 import re
+import ssl
 
 from imapclient import IMAPClient
 
@@ -35,10 +36,15 @@ class ImapClient:
         self.disconnect()
 
     def connect(self) -> None:
+        ssl_context = None
+        if self.config.use_ssl:
+            ssl_context = ssl.create_default_context()
+            ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
         self._client = IMAPClient(
             self.config.host,
             port=self.config.port,
             ssl=self.config.use_ssl,
+            ssl_context=ssl_context,
             timeout=self.config.timeout,
         )
         self._client.login(self.config.username, self.config.password)

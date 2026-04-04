@@ -36,6 +36,9 @@ def _get_config(args) -> ImapConfig:
         use_ssl=getattr(args, "ssl", None),
     )
     config.validate()
+    if not config.use_ssl:
+        print("WARNING: SSL disabled — credentials will be sent in cleartext",
+              file=sys.stderr)
     return config
 
 
