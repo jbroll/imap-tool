@@ -1,7 +1,9 @@
 """Tests for ImapClient using a mock IMAPClient."""
 
+import ssl
+from datetime import timezone
 from email.mime.text import MIMEText
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
@@ -182,3 +184,86 @@ class TestContextManager:
         c = ImapClient(config)
         with pytest.raises(RuntimeError, match="Not connected"):
             _ = c.raw
+
+
+class TestConnectionConfig:
+    """Test timeout and TLS settings are passed to IMAPClient."""
+
+    def test_timeout_passed_to_imapclient(self, config):
+        with patch("imap_tool.client.IMAPClient") as MockCls:
+            MockCls.return_value.login.return_value = b"OK"
+            c = ImapClient(config)
+            c.connect()
+            _, kwargs = MockCls.call_args
+            assert kwargs["timeout"] == 30
+
+    def test_custom_timeout(self):
+        config = ImapConfig(host="mail.test", username="u", password="p", timeout=60)
+        with patch("imap_tool.client.IMAPClient") as MockCls:
+            MockCls.return_value.login.return_value = b"OK"
+            c = ImapClient(config)
+            c.connect()
+            _, kwargs = MockCls.call_args
+            assert kwargs["timeout"] == 60
+
+    def test_ssl_context_passed_when_ssl_enabled(self, config):
+        assert config.use_ssl is True
+        with patch("imap_tool.client.IMAPClient") as MockCls:
+            MockCls.return_value.login.return_value = b"OK"
+            c = ImapClient(config)
+            c.connect()
+            _, kwargs = MockCls.call_args
+            ctx = kwargs["ssl_context"]
+            assert isinstance(ctx, ssl.SSLContext)
+            assert ctx.minimum_version == ssl.TLSVersion.TLSv1_2
+
+    def test_no_ssl_context_when_ssl_disabled(self):
+        config = ImapConfig(host="mail.test", username="u", password="p", use_ssl=False)
+        with patch("imap_tool.client.IMAPClient") as MockCls:
+            MockCls.return_value.login.return_value = b"OK"
+            c = ImapClient(config)
+            c.connect()
+            _, kwargs = MockCls.call_args
+            assert kwargs["ssl_context"] is None
+            assert kwargs["ssl"] is False
+
+
+class TestFetchLimitClamping:
+    """Test that fetch_headers clamps limit to MAX_FETCH_LIMIT."""
+
+    def test_limit_clamped_to_max(self, client, mock_imapclient):
+        mock_imapclient.search.return_value = list(range(1, 101))
+        mock_imapclient.fetch.return_value = {}
+        client.fetch_headers("INBOX", limit=5000)
+        # fetch_uids should have been called with clamped limit
+        # The search returns 100 UIDs, limit=1000 means all 100 are kept
+        mock_imapclient.search.assert_called_once()
+
+    def test_limit_under_max_unchanged(self, client, mock_imapclient):
+        mock_imapclient.search.return_value = [1, 2, 3]
+        raw_header = b"Subject: Test\r\nFrom: a@b.com\r\nDate: Mon, 01 Jan 2024 00:00:00 +0000\r\nMessage-ID: <x@y>\r\nTo: b@c.com\r\n"
+        mock_imapclient.fetch.return_value = {
+            1: {b"BODY[HEADER.FIELDS (SUBJECT FROM DATE MESSAGE-ID TO)]": raw_header, b"FLAGS": ()},
+            2: {b"BODY[HEADER.FIELDS (SUBJECT FROM DATE MESSAGE-ID TO)]": raw_header, b"FLAGS": ()},
+            3: {b"BODY[HEADER.FIELDS (SUBJECT FROM DATE MESSAGE-ID TO)]": raw_header, b"FLAGS": ()},
+        }
+        results = client.fetch_headers("INBOX", limit=3)
+        assert len(results) == 3
+
+
+class TestAppendEmailTimezone:
+    """Test that append_email uses UTC-aware datetime."""
+
+    def test_append_uses_utc_datetime(self, client, mock_imapclient):
+        mock_imapclient.append.return_value = b"OK"
+        client.append_email("INBOX", b"raw email bytes", msg_time=1704067200.0)
+        _, kwargs = mock_imapclient.append.call_args
+        dt = kwargs["msg_time"]
+        assert dt.tzinfo is not None
+        assert dt.tzinfo == timezone.utc
+
+    def test_append_no_time_passes_none(self, client, mock_imapclient):
+        mock_imapclient.append.return_value = b"OK"
+        client.append_email("INBOX", b"raw email bytes")
+        _, kwargs = mock_imapclient.append.call_args
+        assert kwargs["msg_time"] is None

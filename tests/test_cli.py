@@ -2,11 +2,12 @@
 
 import json
 import sys
+import tempfile
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from imap_tool.cli import build_parser, main
+from imap_tool.cli import _read_password_file, build_parser, main
 
 
 class TestParserStructure:
@@ -99,3 +100,66 @@ class TestErrorOutput:
         stderr = capsys.readouterr().err
         error = json.loads(stderr)
         assert "error" in error
+
+    def test_connection_error_sanitized(self, capsys, monkeypatch):
+        """Connection errors should not leak raw server details."""
+        monkeypatch.setenv("IMAP_HOST", "mail.test")
+        monkeypatch.setenv("IMAP_USERNAME", "user")
+        monkeypatch.setenv("IMAP_PASSWORD", "pass")
+
+        with patch("imap_tool.cli.ImapClient") as MockClient:
+            MockClient.return_value.connect.side_effect = OSError(
+                "getaddrinfo failed for secret-internal-host.corp.net"
+            )
+            with pytest.raises(SystemExit):
+                sys.argv = ["imap-tool", "folders"]
+                main()
+
+        stderr = capsys.readouterr().err
+        error = json.loads(stderr)
+        # Should NOT contain the internal hostname
+        assert "secret-internal-host" not in error["error"]
+        assert "IMAP_HOST" in error["error"]
+
+    def test_generic_error_truncated(self, capsys, monkeypatch):
+        """Generic errors should include type name and be truncated."""
+        monkeypatch.setenv("IMAP_HOST", "mail.test")
+        monkeypatch.setenv("IMAP_USERNAME", "user")
+        monkeypatch.setenv("IMAP_PASSWORD", "pass")
+
+        with patch("imap_tool.cli.ImapClient") as MockClient:
+            instance = MockClient.return_value
+            instance.connect.return_value = None
+            instance.list_folders.side_effect = RuntimeError("x" * 500)
+            instance.disconnect.return_value = None
+            with pytest.raises(SystemExit):
+                sys.argv = ["imap-tool", "folders"]
+                main()
+
+        stderr = capsys.readouterr().err
+        error = json.loads(stderr)
+        assert error["error"].startswith("RuntimeError:")
+        # Message should be truncated to 200 chars
+        assert len(error["error"]) < 220
+
+
+class TestPasswordFile:
+    """Test --password-file reading."""
+
+    def test_read_password_from_file(self, tmp_path):
+        pw_file = tmp_path / "password.txt"
+        pw_file.write_text("my-secret-password\n")
+        result = _read_password_file(str(pw_file))
+        assert result == "my-secret-password"
+
+    def test_read_password_strips_whitespace(self, tmp_path):
+        pw_file = tmp_path / "password.txt"
+        pw_file.write_text("  spaced-password  \n")
+        result = _read_password_file(str(pw_file))
+        assert result == "spaced-password"
+
+    def test_read_password_from_stdin(self, monkeypatch):
+        import io
+        monkeypatch.setattr("sys.stdin", io.StringIO("stdin-password\n"))
+        result = _read_password_file("-")
+        assert result == "stdin-password"

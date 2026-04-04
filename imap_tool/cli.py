@@ -412,9 +412,11 @@ def main() -> None:
         _error(str(e))
     except Exception as e:
         msg = str(e)
-        if "LOGIN" in msg or "authentication" in msg.lower():
+        msg_lower = msg.lower()
+        if "LOGIN" in msg or "authentication" in msg_lower:
             _error("IMAP login failed — check IMAP_USERNAME and IMAP_PASSWORD")
-        elif "connect" in msg.lower() or "socket" in msg.lower():
-            _error(f"Connection failed — check IMAP_HOST and network")
+        elif isinstance(e, (OSError, ConnectionError)) or \
+                any(w in msg_lower for w in ("connect", "socket", "getaddrinfo", "timed out")):
+            _error("Connection failed — check IMAP_HOST and network")
         else:
             _error(f"{type(e).__name__}: {msg[:200]}")
