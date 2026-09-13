@@ -9,7 +9,8 @@ Requires Python 3.11+.
 ```bash
 python -m venv venv
 source venv/bin/activate
-pip install -e .
+pip install -e .          # CLI only
+pip install -e ".[mcp]"   # CLI and MCP server
 ```
 
 ## Configuration
@@ -76,7 +77,7 @@ imap-tool watch INBOX Sent --full
 
 ## MCP Server
 
-Run as a Model Context Protocol server over stdio for AI agent integration:
+Run as a Model Context Protocol server over stdio for AI agent integration. Requires the `mcp` extra (`pip install -e ".[mcp]"`):
 
 ```bash
 imap-tool mcp
@@ -160,4 +161,4 @@ imap_tool/
 ## Dependencies
 
 - [IMAPClient](https://imapclient.readthedocs.io/) — IMAP protocol operations
-- [mcp](https://modelcontextprotocol.io/) — MCP server framework
+- [mcp](https://modelcontextprotocol.io/) — MCP server framework, optional (`mcp` extra)
