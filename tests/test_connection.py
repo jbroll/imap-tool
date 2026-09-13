@@ -1,7 +1,5 @@
 """Tests for ImapConfig construction and validation."""
 
-import os
-
 import pytest
 
 from imap_tool.connection import ImapConfig

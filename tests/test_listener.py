@@ -1,7 +1,7 @@
 """Tests for ImapWatcher — backoff, event emission, stop behavior."""
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -116,8 +116,6 @@ class TestErrorEventFormat:
 
             # Run _watch_folder briefly — it will error, emit event, then sleep.
             # We stop it after first error by setting _running = False during sleep.
-            original_sleep = __import__("asyncio").sleep
-
             async def fake_sleep(delay):
                 watcher.stop()
 
