@@ -33,13 +33,18 @@ imap_tool/
 
 ### CLI (one-shot JSON commands)
 ```bash
-imap-tool folders
-imap-tool emails INBOX --limit 10
-imap-tool read INBOX 42
-imap-tool search INBOX "invoice"
-imap-tool move INBOX 42 Archive
+imap-tool folders --status
+imap-tool summary
+imap-tool emails INBOX --limit 10 --unseen
+imap-tool read INBOX 42 --max-body-chars 2000
+imap-tool search INBOX "invoice" --from billing@vendor.com --since 2026-01-01
+imap-tool move INBOX 42 43 Archive
+imap-tool flag INBOX add 42 --flags seen
+imap-tool append Drafts reply.eml --flags draft
 imap-tool watch INBOX --full
 ```
+
+`llm.txt` documents the full CLI and MCP surface. Keep it, `README.md`, and this file in sync with `cli.py` and `mcp_server.py`.
 
 ### MCP server (persistent connection, tool discovery)
 ```bash

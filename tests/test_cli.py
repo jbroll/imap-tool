@@ -2,8 +2,7 @@
 
 import json
 import sys
-import tempfile
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -48,11 +47,37 @@ class TestParserStructure:
 
     def test_flag_parses_action_and_flags(self):
         parser = build_parser()
-        args = parser.parse_args(["flag", "INBOX", "42", "add", "\\Seen", "\\Flagged"])
+        args = parser.parse_args([
+            "flag", "INBOX", "add", "42", "--flags", "\\Seen", "\\Flagged",
+        ])
         assert args.folder == "INBOX"
-        assert args.uid == 42
+        assert args.uids == [42]
         assert args.action == "add"
         assert args.flags == ["\\Seen", "\\Flagged"]
+
+    def test_flag_parses_batch_uids(self):
+        parser = build_parser()
+        args = parser.parse_args([
+            "flag", "INBOX", "remove", "1", "2", "3", "--flags", "seen",
+        ])
+        assert args.uids == [1, 2, 3]
+        assert args.action == "remove"
+        assert args.flags == ["seen"]
+
+    def test_search_structured_flags(self):
+        parser = build_parser()
+        args = parser.parse_args([
+            "search", "INBOX",
+            "--from", "alice@example.com",
+            "--subject", "invoice",
+            "--since", "2026-01-01",
+            "--unseen",
+        ])
+        assert args.from_ == "alice@example.com"
+        assert args.subject == "invoice"
+        assert args.since == "2026-01-01"
+        assert args.unseen is True
+        assert args.query is None
 
     def test_watch_default_folder(self):
         parser = build_parser()

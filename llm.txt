@@ -1,0 +1,256 @@
+# imap-tool: LLM/agent reference
+
+IMAP email client for LLM agents. Two interfaces over one `ImapClient`:
+
+- CLI: `imap-tool <command>`. One-shot commands that print JSON to stdout.
+- MCP server: `imap-tool mcp`. Stdio MCP server with a persistent IMAP
+  connection and typed tool schemas. Configure an MCP client with
+  `{"command": "imap-tool", "args": ["mcp"]}`. Needs the `mcp` extra
+  (`pip install -e ".[mcp]"`).
+
+## Scope
+
+This tool is IMAP-only. It can read, search, organize, flag, and append mail.
+It cannot send mail: IMAP has no send command, so pair it with an SMTP tool.
+It can append a composed RFC822 message to a Drafts folder with
+`append_email` (IMAP APPEND).
+
+## Credentials
+
+Set via environment:
+
+- `IMAP_HOST`, `IMAP_USERNAME`, `IMAP_PASSWORD` (required)
+- `IMAP_PORT` (default 993), `IMAP_SSL` (default true)
+
+The CLI can override these with `--host`, `--port`, `--username`,
+`--password-file` (path, or `-` for stdin), and `--no-ssl`. The MCP server
+reads the environment only.
+
+## Data shapes
+
+Header listing (`list_emails`, `search_emails`, CLI `emails`, `search`):
+```
+{uid, message_id, subject, from, to, date, flags}
+```
+
+Full read (`read_email`, CLI `read`):
+```
+{uid, folder, message_id, subject, from, to, date, body, attachments, flags,
+ body_truncated, [body_full_length]}
+```
+`body` is the first text/plain part, or the first text/html part if there is
+no plain part.
+
+Attachment entry (inside `attachments`):
+```
+{filename, content_type, text_content}
+```
+`text_content` is a short summary (at most 500 characters) for calendar,
+CSV, JSON, XML, vCard, and plain-text attachments, and null for other types.
+Fetch the raw bytes with `fetch_attachment` (base64) or CLI `attachment`.
+
+`date` is ISO 8601 (e.g. `2026-04-23T14:30:00+00:00`) when the Date header
+parses, otherwise the raw header string.
+
+## Flags
+
+Flags accept either form:
+
+- Friendly: `seen`, `read`, `flagged`, `starred`, `answered`, `replied`,
+  `draft`, `deleted` (case-insensitive)
+- IMAP: `\Seen`, `\Flagged`, `\Answered`, `\Draft`, `\Deleted`
+
+Any other name without a leading `\` is passed through unchanged as a custom
+keyword (e.g. `$Label1`). `unread` is rejected with an error: to mark a
+message unread, remove `seen` (or call `mark_unread`).
+
+The same translation applies to `flag_email`, `flag_emails`, `append_email`,
+and CLI `flag` and `append`.
+
+## Error shape (MCP)
+
+Argument and lookup errors come back as a normal result:
+
+```
+{"error": "human message", "code": "not_found" | "bad_argument", ...context}
+```
+
+- `not_found`: `read_email` (unknown UID), `fetch_attachment` (unknown UID
+  or filename), `delete_folder` (folder missing). Context includes `folder`,
+  `uid`, `filename` as relevant.
+- `bad_argument`: empty `uids` on batch tools, `action` not `add`/`remove`
+  on `flag_email`/`flag_emails`, invalid base64 in `append_email`, and
+  `order` not `newest`/`oldest` on `list_emails`/`search_emails`. For those
+  two list tools the error object is returned inside a one-element list.
+
+Other failures (IMAP server errors, a malformed date, the `unread` flag) raise
+and reach the client as an MCP tool error instead.
+
+Successful responses are the data itself, or `{"ok": true, ...}` for
+mutations.
+
+## MCP tool surface
+
+### Discovery
+
+- `list_folders(with_status=False, non_empty_only=False)`: returns
+  `[{folder}]`, sorted. With `with_status=True` returns
+  `[{folder, messages, recent, unseen}]` using one STATUS call per folder;
+  folders whose STATUS fails are skipped. `non_empty_only` applies only with
+  `with_status=True`.
+- `mailbox_summary(non_empty_only=True)`: returns
+  `{folders: [{folder, messages, recent, unseen}], total_messages,
+  total_unseen, folder_count}`. Totals and `folder_count` cover only the
+  folders listed.
+
+### Listing
+
+- `list_emails(folder, limit=50, unseen_only=False, since=None, before=None,
+  order="newest")`: `limit` is clamped to 1-1000. The newest `limit`
+  messages by UID are returned, newest first unless `order="oldest"`.
+
+### Search (structured IMAP SEARCH)
+
+- `search_emails(folder, query=None, from_=None, to=None, subject=None,
+  since=None, before=None, unseen=False, flagged=None, answered=None,
+  larger=None, smaller=None, limit=100, order="newest")`
+
+  All filters combine with AND. `query` is IMAP TEXT (headers and body).
+  `from_`, `to`, `subject` are substring matches. `since` is on or after,
+  `before` is strictly before, both `YYYY-MM-DD`. `flagged` and `answered`
+  are tri-state: `None` does not filter, `True`/`False` filter. `larger` and
+  `smaller` are byte sizes. Returns `[]` when no filter is given.
+
+### Reading
+
+- `read_email(folder, uid, max_body_chars=10000, include_attachments=True)`:
+  full parse using BODY.PEEK[], so the message is not marked read.
+  `max_body_chars` of 0 or less means no limit. When the body is cut,
+  `body_truncated` is true and `body_full_length` is the original length.
+  `include_attachments=False` returns `attachments: []`.
+- `fetch_attachment(folder, uid, filename)`: returns
+  `{filename, content_type, size, content_base64}`. Use the filename from
+  `read_email`'s `attachments[].filename`.
+
+### Mutations
+
+Batch tools send one IMAP command for all UIDs and return an error for an
+empty `uids` list.
+
+- `move_email(folder, uid, dest)` / `move_emails(folder, uids, dest)`:
+  creates `dest` if missing. Requires server MOVE support.
+- `copy_email(folder, uid, dest)` / `copy_emails(folder, uids, dest)`:
+  creates `dest` if missing.
+- `delete_email(folder, uid)` / `delete_emails(folder, uids)`: sets
+  `\Deleted` and expunges those UIDs.
+- `flag_email(folder, uid, action, flags)`: returns
+  `{ok, uid, folder, action, flags_changed, flags_current: [...]}`.
+- `flag_emails(folder, uids, action, flags)`: returns
+  `{ok, folder, action, flags_changed, flags_current: {uid: [...]}}`.
+  `action` is `"add"` or `"remove"`.
+- `mark_read(folder, uids)` / `mark_unread(folder, uids)`: add or remove
+  `\Seen`; same result as `flag_emails`.
+- `append_email(folder, raw_base64, flags=None)`: IMAP APPEND of
+  base64-encoded RFC822 bytes. The folder must exist. Returns
+  `{ok, folder, uid}`; `uid` is null unless the server supports UIDPLUS.
+  Does not send.
+
+Single-UID mutations return `uid`; batch ones return `uids` and `count`.
+
+### Folder management
+
+- `create_folder(folder)`: returns `{ok, folder, created, existed}`. No
+  error if the folder already exists. Hierarchy such as `Parent/Child` is
+  passed to the server as-is.
+- `delete_folder(folder)`: returns `{ok, folder, deleted}` or `not_found`.
+
+## CLI surface
+
+All commands print JSON to stdout except `raw` and `attachment`, which write
+bytes, and `watch`, which writes NDJSON. Add `--pretty` / `-p` to indent.
+Errors are printed as `{"error": "..."}` on stderr with exit status 1.
+
+```
+imap-tool folders [--status] [--non-empty]
+imap-tool summary [--all]                              # default: non-empty folders only
+imap-tool emails FOLDER [--limit/-n N] [--unseen] [--since YYYY-MM-DD]
+                        [--before YYYY-MM-DD] [--order newest|oldest]
+imap-tool read FOLDER UID [--max-body-chars N] [--no-attachments]
+imap-tool raw FOLDER UID                               # raw RFC822 bytes
+imap-tool attachment FOLDER UID FILENAME               # raw attachment bytes
+imap-tool search FOLDER [QUERY] [--from ADDR] [--to ADDR] [--subject STR]
+                                [--since DATE] [--before DATE]
+                                [--unseen] [--flagged|--unflagged]
+                                [--answered|--unanswered]
+                                [--larger BYTES] [--smaller BYTES]
+                                [--limit/-n N] [--order newest|oldest]
+imap-tool move   FOLDER UID [UID...] DEST
+imap-tool copy   FOLDER UID [UID...] DEST
+imap-tool delete FOLDER UID [UID...]
+imap-tool flag   FOLDER add|remove UID [UID...] --flags FLAG [FLAG...]
+imap-tool append FOLDER FILE|- [--flags FLAG...]
+imap-tool create-folder FOLDER
+imap-tool delete-folder FOLDER
+imap-tool watch [FOLDER...] [--full]                   # NDJSON IDLE events
+imap-tool mcp                                          # run as MCP server
+```
+
+Differences from the MCP tools:
+
+- `read` does not truncate unless `--max-body-chars` is given.
+- `emails` defaults to 50 results, `search` to 100.
+- `search` with no filters lists the folder instead of returning `[]`.
+- `move`, `copy`, `delete` output `{ok, action, uids, ...}` for any number
+  of UIDs. `flag` with one UID outputs the `flag_email` shape, with several
+  the `flag_emails` shape.
+
+## Typical agent workflows
+
+### Triage unread inbox
+
+1. `mailbox_summary()`: find folders with `total_unseen` > 0.
+2. `list_emails(folder, unseen_only=True, limit=20)`: get UIDs.
+3. `read_email(folder, uid, max_body_chars=2000)` for each one of interest.
+4. `move_emails(folder, uids_to_archive, "Archive")`,
+   `mark_read(folder, uids_handled)`.
+
+### Find a specific invoice
+
+```
+search_emails("INBOX",
+              from_="billing@vendor.com",
+              subject="invoice",
+              since="2026-01-01",
+              limit=20)
+```
+
+### Draft a reply
+
+1. `read_email(folder, uid)` to get the message being answered.
+2. Compose RFC822 bytes with In-Reply-To and References headers.
+3. `append_email("Drafts", base64.b64encode(rfc822_bytes).decode(),
+   flags=["draft"])`
+4. Sending requires a separate SMTP tool.
+
+### Bulk archive
+
+```
+hits = search_emails("INBOX", from_="newsletter@site.com", limit=500)
+uids = [m["uid"] for m in hits]
+move_emails("INBOX", uids, "Newsletters")
+```
+
+## Edge cases
+
+- UIDs are per folder. After a move or copy the message has a new UID in the
+  destination folder.
+- IMAP TEXT is a substring match with no ranking.
+- SINCE and BEFORE compare the server's internal date (when the message
+  arrived), which usually but not always matches the Date header.
+- Folder names are passed through literally. Servers use `/` or `.` as the
+  hierarchy separator.
+- `delete_email` and `delete_emails` are permanent. Move to a Trash folder
+  for a recoverable delete.
+- The MCP server reconnects and retries once when a tool call fails with a
+  connection error.
+- Folder names containing CR, LF, or NUL are rejected.

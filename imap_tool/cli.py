@@ -65,13 +65,21 @@ def _get_client(args) -> ImapClient:
 # --- Command handlers ---
 
 def cmd_folders(args) -> None:
-    """List all folders with message counts."""
+    """List folders, optionally with per-folder counts."""
     client = _get_client(args)
     try:
-        folders = client.list_folders()
+        names = sorted(client.list_folders())
+        if not args.with_status:
+            _output([{"folder": n} for n in names], args.pretty)
+            return
         results = []
-        for folder in sorted(folders):
-            status = client.folder_status(folder)
+        for folder in names:
+            try:
+                status = client.folder_status(folder)
+            except Exception:
+                continue
+            if args.non_empty and status["messages"] == 0:
+                continue
             results.append(status)
         _output(results, args.pretty)
     finally:
@@ -82,7 +90,14 @@ def cmd_emails(args) -> None:
     """List emails in a folder (headers only)."""
     client = _get_client(args)
     try:
-        results = client.fetch_headers(args.folder, limit=args.limit)
+        results = client.fetch_headers(
+            args.folder,
+            limit=args.limit,
+            order=args.order,
+            unseen=args.unseen or None,
+            since=args.since,
+            before=args.before,
+        )
         _output(results, args.pretty)
     finally:
         client.disconnect()
@@ -92,7 +107,12 @@ def cmd_read(args) -> None:
     """Read a single email by UID."""
     client = _get_client(args)
     try:
-        result = client.fetch_email(args.uid, args.folder)
+        cap = args.max_body_chars if args.max_body_chars > 0 else None
+        result = client.fetch_email(
+            args.uid, args.folder,
+            max_body_chars=cap,
+            include_attachments=not args.no_attachments,
+        )
         if result is None:
             _error(f"UID {args.uid} not found in {args.folder}")
             return
@@ -102,56 +122,94 @@ def cmd_read(args) -> None:
 
 
 def cmd_search(args) -> None:
-    """Search a folder for emails matching a text query."""
+    """Structured IMAP search (from/to/subject/since/...)."""
     client = _get_client(args)
     try:
-        results = client.search_text(args.folder, args.query)
+        results = client.search_structured(
+            args.folder,
+            limit=args.limit,
+            order=args.order,
+            text=args.query,
+            from_=args.from_,
+            to=args.to,
+            subject=args.subject,
+            since=args.since,
+            before=args.before,
+            unseen=args.unseen or None,
+            flagged=args.flagged,
+            answered=args.answered,
+            larger=args.larger,
+            smaller=args.smaller,
+        )
         _output(results, args.pretty)
     finally:
         client.disconnect()
 
 
-def cmd_move(args) -> None:
-    """Move an email to another folder."""
+def cmd_summary(args) -> None:
+    """Mailbox summary (totals + per-folder counts)."""
     client = _get_client(args)
     try:
-        client.move_email(args.uid, args.folder, args.dest)
-        _output({"ok": True, "action": "move", "uid": args.uid,
+        _output(client.mailbox_summary(non_empty_only=args.non_empty_only), args.pretty)
+    finally:
+        client.disconnect()
+
+
+def cmd_flag(args) -> None:
+    """Add or remove flags on one or more emails."""
+    client = _get_client(args)
+    try:
+        if len(args.uids) == 1:
+            current = client.flag_email(args.uids[0], args.folder, args.flags, args.action)
+            _output({"ok": True, "uid": args.uids[0], "folder": args.folder,
+                     "action": args.action, "flags_changed": args.flags,
+                     "flags_current": current}, args.pretty)
+        else:
+            current = client.flag_emails(args.uids, args.folder, args.flags, args.action)
+            _output({"ok": True, "folder": args.folder, "action": args.action,
+                     "flags_changed": args.flags, "flags_current": current}, args.pretty)
+    finally:
+        client.disconnect()
+
+
+def cmd_move(args) -> None:
+    """Move one or more emails to another folder."""
+    client = _get_client(args)
+    try:
+        if len(args.uids) == 1:
+            client.move_email(args.uids[0], args.folder, args.dest)
+        else:
+            client.move_emails(args.uids, args.folder, args.dest)
+        _output({"ok": True, "action": "move", "uids": args.uids,
                  "from": args.folder, "to": args.dest}, args.pretty)
     finally:
         client.disconnect()
 
 
 def cmd_copy(args) -> None:
-    """Copy an email to another folder."""
+    """Copy one or more emails to another folder."""
     client = _get_client(args)
     try:
-        client.copy_email(args.uid, args.folder, args.dest)
-        _output({"ok": True, "action": "copy", "uid": args.uid,
+        if len(args.uids) == 1:
+            client.copy_email(args.uids[0], args.folder, args.dest)
+        else:
+            client.copy_emails(args.uids, args.folder, args.dest)
+        _output({"ok": True, "action": "copy", "uids": args.uids,
                  "from": args.folder, "to": args.dest}, args.pretty)
     finally:
         client.disconnect()
 
 
 def cmd_delete(args) -> None:
-    """Delete an email by UID."""
+    """Delete one or more emails."""
     client = _get_client(args)
     try:
-        client.delete_email(args.uid, args.folder)
-        _output({"ok": True, "action": "delete", "uid": args.uid,
+        if len(args.uids) == 1:
+            client.delete_email(args.uids[0], args.folder)
+        else:
+            client.delete_emails(args.uids, args.folder)
+        _output({"ok": True, "action": "delete", "uids": args.uids,
                  "folder": args.folder}, args.pretty)
-    finally:
-        client.disconnect()
-
-
-def cmd_flag(args) -> None:
-    """Add or remove flags on an email."""
-    client = _get_client(args)
-    try:
-        current = client.flag_email(args.uid, args.folder, args.flags, args.action)
-        _output({"ok": True, "uid": args.uid, "folder": args.folder,
-                 "action": args.action, "flags_changed": args.flags,
-                 "flags_current": current}, args.pretty)
     finally:
         client.disconnect()
 
@@ -205,6 +263,34 @@ def cmd_raw(args) -> None:
         client.disconnect()
 
 
+def cmd_fetch_attachment(args) -> None:
+    """Fetch an attachment's raw bytes to stdout."""
+    client = _get_client(args)
+    try:
+        result = client.fetch_attachment(args.uid, args.folder, args.filename)
+        if result is None:
+            _error(f"Attachment {args.filename!r} not found on UID {args.uid} in {args.folder}")
+            return
+        sys.stdout.buffer.write(result["content_bytes"])
+    finally:
+        client.disconnect()
+
+
+def cmd_append(args) -> None:
+    """Append raw RFC822 bytes (from file or stdin) to a folder."""
+    client = _get_client(args)
+    try:
+        if args.file == "-":
+            raw = sys.stdin.buffer.read()
+        else:
+            with open(args.file, "rb") as f:
+                raw = f.read()
+        uid = client.append_email(args.folder, raw, tuple(args.flags or ()))
+        _output({"ok": True, "folder": args.folder, "uid": uid}, args.pretty)
+    finally:
+        client.disconnect()
+
+
 # --- CLI structure ---
 
 EPILOG = """\
@@ -246,8 +332,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     # folders
     p = sub.add_parser("folders",
-        help="List all folders with message counts",
-        description="List all IMAP folders. Returns: [{folder, messages, recent, unseen}, ...]")
+        help="List folders (optionally with message counts)",
+        description="List all IMAP folders. Use --status to include messages/recent/unseen.")
+    p.add_argument("--status", dest="with_status", action="store_true",
+                   help="Include per-folder counts (one STATUS call per folder)")
+    p.add_argument("--non-empty", action="store_true",
+                   help="With --status, skip empty folders")
+    _add_connection_args(p)
+
+    # summary
+    p = sub.add_parser("summary",
+        help="Mailbox summary (totals + per-folder counts)",
+        description="Aggregate folder status across the mailbox.")
+    p.add_argument("--all", dest="non_empty_only", action="store_false",
+                   help="Include empty folders (default: non-empty only)")
+    p.set_defaults(non_empty_only=True)
     _add_connection_args(p)
 
     # emails
@@ -256,14 +355,23 @@ def build_parser() -> argparse.ArgumentParser:
         description="List emails in FOLDER. Returns: [{uid, message_id, subject, from, to, date, flags}, ...]")
     p.add_argument("folder", help="Folder name (e.g. INBOX)")
     p.add_argument("--limit", "-n", type=int, default=50, help="Max emails (default: 50)")
+    p.add_argument("--unseen", action="store_true", help="Only unread messages")
+    p.add_argument("--since", help="ISO date (YYYY-MM-DD) — messages on/after")
+    p.add_argument("--before", help="ISO date (YYYY-MM-DD) — messages strictly before")
+    p.add_argument("--order", choices=["newest", "oldest"], default="newest",
+                   help="Sort order (default: newest first)")
     _add_connection_args(p)
 
     # read
     p = sub.add_parser("read",
         help="Read a single email (full content)",
-        description="Fetch and parse email by UID. Returns: {uid, message_id, subject, from, to, date, body, attachments, flags}")
+        description="Fetch and parse email by UID. Non-destructive.")
     p.add_argument("folder", help="Folder name")
     p.add_argument("uid", type=int, help="Email UID")
+    p.add_argument("--max-body-chars", type=int, default=0,
+                   help="Truncate body to N chars (default: 0 = no limit)")
+    p.add_argument("--no-attachments", action="store_true",
+                   help="Omit attachment metadata from result")
     _add_connection_args(p)
 
     # raw
@@ -274,48 +382,81 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("uid", type=int, help="Email UID")
     _add_connection_args(p)
 
-    # search
-    p = sub.add_parser("search",
-        help="Search emails by text query",
-        description="Search FOLDER for QUERY in subject/body/headers (IMAP TEXT search). Returns: [{uid, message_id, subject, from, date, flags}, ...]")
-    p.add_argument("folder", help="Folder to search")
-    p.add_argument("query", help="Search text")
-    _add_connection_args(p)
-
-    # move
-    p = sub.add_parser("move",
-        help="Move an email to another folder",
-        description="Move email by UID from FOLDER to DEST. Creates DEST if needed.")
-    p.add_argument("folder", help="Source folder")
-    p.add_argument("uid", type=int, help="Email UID")
-    p.add_argument("dest", help="Destination folder")
-    _add_connection_args(p)
-
-    # copy
-    p = sub.add_parser("copy",
-        help="Copy an email to another folder",
-        description="Copy email by UID from FOLDER to DEST. Creates DEST if needed.")
-    p.add_argument("folder", help="Source folder")
-    p.add_argument("uid", type=int, help="Email UID")
-    p.add_argument("dest", help="Destination folder")
-    _add_connection_args(p)
-
-    # delete
-    p = sub.add_parser("delete",
-        help="Delete an email by UID",
-        description="Mark email as \\Deleted and expunge it from FOLDER.")
+    # attachment
+    p = sub.add_parser("attachment",
+        help="Fetch a single attachment's raw bytes",
+        description="Output attachment bytes to stdout (pipe to a file).")
     p.add_argument("folder", help="Folder name")
     p.add_argument("uid", type=int, help="Email UID")
+    p.add_argument("filename", help="Attachment filename")
+    _add_connection_args(p)
+
+    # search (structured)
+    p = sub.add_parser("search",
+        help="Structured IMAP search (from/to/subject/since/...)",
+        description="All filters combine with AND. Dates are ISO 8601 (YYYY-MM-DD).")
+    p.add_argument("folder", help="Folder to search")
+    p.add_argument("query", nargs="?", default=None,
+                   help="Free-text search (IMAP TEXT)")
+    p.add_argument("--from", dest="from_", help="FROM header substring")
+    p.add_argument("--to", help="TO header substring")
+    p.add_argument("--subject", help="SUBJECT substring")
+    p.add_argument("--since", help="ISO date (YYYY-MM-DD) — messages on/after")
+    p.add_argument("--before", help="ISO date (YYYY-MM-DD) — messages strictly before")
+    p.add_argument("--unseen", action="store_true", help="Only unread")
+    p.add_argument("--flagged", dest="flagged", action="store_const", const=True,
+                   default=None, help="Only flagged/starred")
+    p.add_argument("--unflagged", dest="flagged", action="store_const", const=False,
+                   help="Only unflagged")
+    p.add_argument("--answered", dest="answered", action="store_const", const=True,
+                   default=None, help="Only answered/replied")
+    p.add_argument("--unanswered", dest="answered", action="store_const", const=False,
+                   help="Only unanswered")
+    p.add_argument("--larger", type=int, help="Size larger than N bytes")
+    p.add_argument("--smaller", type=int, help="Size smaller than N bytes")
+    p.add_argument("--limit", "-n", type=int, default=100, help="Max results (default: 100)")
+    p.add_argument("--order", choices=["newest", "oldest"], default="newest")
+    _add_connection_args(p)
+
+    # move / copy
+    for name, action_desc in [
+        ("move", "Move email(s) to another folder. Creates DEST if needed."),
+        ("copy", "Copy email(s) to another folder. Creates DEST if needed."),
+    ]:
+        p = sub.add_parser(name,
+            help=f"{name.capitalize()} email(s) to another folder",
+            description=action_desc)
+        p.add_argument("folder", help="Source folder")
+        p.add_argument("uids", type=int, nargs="+", help="Email UID(s)")
+        p.add_argument("dest", help="Destination folder")
+        _add_connection_args(p)
+
+    p = sub.add_parser("delete",
+        help="Delete email(s) by UID",
+        description="Mark email(s) as \\Deleted and expunge from FOLDER.")
+    p.add_argument("folder", help="Folder name")
+    p.add_argument("uids", type=int, nargs="+", help="Email UID(s)")
     _add_connection_args(p)
 
     # flag
     p = sub.add_parser("flag",
-        help="Add or remove flags on an email",
-        description="Modify flags on email by UID. Standard flags: \\Seen, \\Flagged, \\Answered, \\Draft. Returns current flags after change.")
+        help="Add or remove flags on email(s)",
+        description="Flags accept friendly aliases (seen, flagged, answered, draft) or IMAP form (\\Seen).")
     p.add_argument("folder", help="Folder name")
-    p.add_argument("uid", type=int, help="Email UID")
     p.add_argument("action", choices=["add", "remove"], help="Add or remove flags")
-    p.add_argument("flags", nargs="+", help="Flags (e.g. \\\\Seen \\\\Flagged)")
+    p.add_argument("uids", type=int, nargs="+", help="Email UID(s)")
+    p.add_argument("--flags", nargs="+", required=True,
+                   help="Flag names (e.g. seen flagged, or \\\\Seen \\\\Flagged)")
+    _add_connection_args(p)
+
+    # append
+    p = sub.add_parser("append",
+        help="Append a raw RFC822 email to a folder (APPEND — not send)",
+        description="Append a message to FOLDER (e.g. save an agent-composed draft).")
+    p.add_argument("folder", help="Target folder")
+    p.add_argument("file", help="RFC822 file path, or - for stdin")
+    p.add_argument("--flags", nargs="*", default=[],
+                   help="Flags to set on the appended message (e.g. \\\\Draft)")
     _add_connection_args(p)
 
     # create-folder
@@ -386,14 +527,17 @@ def main() -> None:
 
     commands = {
         "folders": cmd_folders,
+        "summary": cmd_summary,
         "emails": cmd_emails,
         "read": cmd_read,
         "raw": cmd_raw,
+        "attachment": cmd_fetch_attachment,
         "search": cmd_search,
         "move": cmd_move,
         "copy": cmd_copy,
         "delete": cmd_delete,
         "flag": cmd_flag,
+        "append": cmd_append,
         "create-folder": cmd_create_folder,
         "delete-folder": cmd_delete_folder,
         "watch": cmd_watch,
