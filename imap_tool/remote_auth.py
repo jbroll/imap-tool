@@ -103,6 +103,10 @@ async def _verify(token: str, typ: str, resource: str, issuer: str, keys: JwksCa
     )
 
 
+class ImapAccessToken(AccessToken):
+    sub: str
+
+
 class ImapTokenVerifier(TokenVerifier):
     def __init__(self, resource: str, issuer: str, allowed: frozenset[str], keys: JwksCache):
         self.resource = resource
@@ -115,7 +119,8 @@ class ImapTokenVerifier(TokenVerifier):
             claims = await _verify(token, "at+jwt", self.resource, self.issuer, self.keys)
             if claims["sub"].lower() not in self.allowed:
                 return None
-            return AccessToken(
+            return ImapAccessToken(
+                sub=claims["sub"],
                 token=token,
                 client_id=claims["client_id"],
                 scopes=claims.get("scope", "").split(),

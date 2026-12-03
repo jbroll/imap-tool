@@ -487,6 +487,20 @@ Configure in Claude Desktop or any MCP client:
 
 Requires IMAP_HOST, IMAP_USERNAME, IMAP_PASSWORD environment variables.""")
 
+    # serve
+    p = sub.add_parser("serve",
+        help="Run the remote MCP server over OAuth-protected streamable HTTP",
+        description="""\
+Run the read-only MCP tools over streamable HTTP at /mcp, behind OAuth bearer
+tokens issued by OAUTH_ISSUER and restricted to ALLOWED_USERS.
+
+Requires IMAP_HOST, IMAP_USERNAME, IMAP_PASSWORD, MCP_RESOURCE_URL,
+OAUTH_ISSUER and ALLOWED_USERS environment variables.""")
+    p.add_argument("--listen-host", dest="listen_host", default="127.0.0.1",
+                   help="Address to bind (default: 127.0.0.1)")
+    p.add_argument("--listen-port", dest="listen_port", type=int, default=3030,
+                   help="Port to bind (default: 3030)")
+
     # watch
     p = sub.add_parser("watch",
         help="Watch folders for new emails (IMAP IDLE, outputs NDJSON events)",
@@ -523,6 +537,11 @@ def main() -> None:
     if args.command == "mcp":
         from .mcp_server import run_mcp_server
         run_mcp_server()
+        return
+
+    if args.command == "serve":
+        from .remote_server import run_remote_server
+        run_remote_server(args.listen_host, args.listen_port)
         return
 
     commands = {

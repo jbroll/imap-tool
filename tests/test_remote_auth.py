@@ -1,9 +1,7 @@
 import time
 
-import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from jwt.algorithms import OKPAlgorithm
 from starlette.applications import Starlette
 from starlette.routing import Route
 from starlette.testclient import TestClient
@@ -18,49 +16,7 @@ from imap_tool.remote_auth import (
     verify_jwt,
 )
 
-ISS = "https://auth.example"
-AUD = "https://mailbox.example/mcp"
-ALLOWED = frozenset({"john@rkroll.com"})
-
-
-def jwk(private, kid):
-    return {**OKPAlgorithm.to_jwk(private.public_key(), as_dict=True), "kid": kid}
-
-
-@pytest.fixture
-def key():
-    return Ed25519PrivateKey.generate()
-
-
-@pytest.fixture
-def fetches():
-    return []
-
-
-@pytest.fixture
-def cache(key, fetches):
-    def fetch(url):
-        fetches.append(url)
-        return {"keys": [jwk(key, "k1")]}
-
-    return JwksCache(ISS, fetch)
-
-
-@pytest.fixture
-def make_token(key):
-    def make(typ="at+jwt", kid="k1", signer=None, algorithm="EdDSA", **overrides):
-        claims = {
-            "iss": ISS,
-            "aud": AUD,
-            "sub": "john@rkroll.com",
-            "client_id": "c1",
-            "scope": "mcp",
-            "exp": int(time.time()) + 300,
-            **overrides,
-        }
-        return jwt.encode(claims, signer or key, algorithm=algorithm, headers={"typ": typ, "kid": kid})
-
-    return make
+from .conftest import ALLOWED, AUD, ISS
 
 
 def verify(token, cache, typ="at+jwt", now=None):
@@ -170,6 +126,7 @@ async def test_verifier_returns_scopes(make_token, cache):
     token = make_token(sub="John@RKRoll.com", scope="mcp extra")
     access = await verifier.verify_token(token)
     assert access.token == token
+    assert access.sub == "John@RKRoll.com"
     assert access.client_id == "c1"
     assert access.scopes == ["mcp", "extra"]
     assert access.resource == AUD
