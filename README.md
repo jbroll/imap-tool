@@ -149,7 +149,7 @@ Argument and lookup errors are returned as `{"error": "...", "code": "not_found"
 claude mcp add --transport http mailbox https://mailbox.rkroll.com/mcp
 ```
 
-It registers six tools: `list_folders`, `mailbox_summary`, `list_emails`, `read_email`, `fetch_attachment`, `search_emails`. Write tools are not available remotely. One deployment serves one mailbox to every allowed user. Build, configuration and deployment are in [docs/install.md](docs/install.md). Modules, token checks and design decisions are in [docs/architecture.md](docs/architecture.md).
+It registers six tools: `list_folders`, `mailbox_summary`, `list_emails`, `read_email`, `fetch_attachment`, `search_emails`. Write tools are not available remotely. Each signed-in user reads their own mailbox: they enter its login once at `https://mailbox.rkroll.com/setup`, and it is stored encrypted under a key that only their access token carries. Build, configuration and deployment are in [docs/install.md](docs/install.md). Modules, token checks and design decisions are in [docs/architecture.md](docs/architecture.md).
 
 ## Watch Mode
 
@@ -190,6 +190,10 @@ imap_tool/
 ├── mcp_server.py   # MCP stdio server wrapping ImapClient as tools
 ├── remote_server.py # `serve`: read-only MCP over streamable HTTP
 ├── remote_auth.py  # OAuth bearer-token checks, JWKS cache, user-check endpoint
+├── remote_setup.py # `/setup` page where each user stores their IMAP login
+├── resource_key.py # X25519 resource key, unwraps the per-user key from the token
+├── credentials.py  # IMAP logins encrypted under each user's key
+├── mailbox_pool.py # one IMAP connection per user for `serve`
 └── email_utils.py  # Email parsing: headers, body, attachments, MIME decoding
 ```
 

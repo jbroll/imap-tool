@@ -197,6 +197,7 @@ imap-tool delete-folder FOLDER
 imap-tool watch [FOLDER...] [--full]                   # NDJSON IDLE events
 imap-tool mcp                                          # run as MCP server
 imap-tool serve [--listen-host HOST] [--listen-port N] # remote MCP server (HTTP, OAuth)
+imap-tool keygen                                       # resource key pair for serve
 ```
 
 ### Remote tools
@@ -204,9 +205,13 @@ imap-tool serve [--listen-host HOST] [--listen-port N] # remote MCP server (HTTP
 `serve` registers only `list_folders`, `mailbox_summary`, `list_emails`,
 `read_email`, `fetch_attachment` and `search_emails`, with the same
 parameters and results as the stdio server. Mutation and folder-management
-tools are not available over the remote server. It takes `IMAP_HOST`,
-`IMAP_USERNAME`, `IMAP_PASSWORD`, `MCP_RESOURCE_URL`, `OAUTH_ISSUER` and
-`ALLOWED_USERS` from the environment (all required) and ignores CLI
+tools are not available over the remote server. Each signed-in user reads
+their own mailbox, whose login they enter at `<origin>/setup`. A user with no
+stored login gets the tool error `no mailbox set up for <sub>; open
+<origin>/setup`. `serve` takes `MCP_RESOURCE_URL`, `OAUTH_ISSUER`,
+`ALLOWED_USERS`, `RESOURCE_KEY_JWK`, `CREDENTIALS_DB` and `IMAP_SERVERS` from
+the environment (all required) and optionally `SETUP_CLIENT_ID`. It does not
+read `IMAP_HOST`, `IMAP_USERNAME` or `IMAP_PASSWORD`, and ignores CLI
 connection flags.
 
 Differences from the MCP tools:

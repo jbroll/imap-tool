@@ -7,7 +7,11 @@ cli.py ──┬── client.py (ImapClient, wraps IMAPClient) ── connectio
          ├── listener.py (watch: IDLE, NDJSON events)
          ├── mcp_server.py (imap-tool mcp: stdio, every tool)
          └── remote_server.py (imap-tool serve: streamable HTTP, read tools)
-                  └── remote_auth.py (JWT checks, JWKS cache, user check)
+                  ├── remote_auth.py (JWT checks, JWKS cache, user check, unwraps rk)
+                  ├── remote_setup.py (/setup page: sign-in, store or delete a login)
+                  ├── mailbox_pool.py (one IMAP connection per user)
+                  ├── credentials.py (logins encrypted under each user's key)
+                  └── resource_key.py (X25519 resource key, rk JWE unwrap, keygen)
 email_utils.py parses headers, bodies and attachments for all of them.
 ```
 
@@ -17,13 +21,34 @@ email_utils.py parses headers, bodies and attachments for all of them.
 
 1. Apache terminates TLS for `mailbox.rkroll.com` and proxies to `127.0.0.1:3030`.
 2. The MCP SDK's bearer middleware passes the token to `ImapTokenVerifier`. A missing or rejected token gets `401` with a `WWW-Authenticate` header pointing at `/.well-known/oauth-protected-resource/mcp`. A valid token without the `mcp` scope gets `403`.
-3. The tool runs in a worker thread under one lock, on the shared IMAP connection.
+3. The verifier unwraps the token's `rk` claim to the user's key `K`. The tool runs in a worker thread under that user's lock, on that user's IMAP connection.
 
 simple-oauth at `auth.rkroll.com` calls `GET /.well-known/oauth-user-check/mcp` with a `user-check+jwt` token before it grants a token, and refuses the grant unless the answer is `{"allowed": true}`.
 
-## One deployment, one mailbox
+## Per-user mailbox keys
 
-Every request uses the single `IMAP_USERNAME` account. `ALLOWED_USERS` only decides who may sign in, so adding another person's address gives them this mailbox, not theirs. Serving several mailboxes would need IMAP credentials stored per token `sub`, a way for each user to enter them, and one connection per user.
+Each signed-in user reads their own mailbox. Their IMAP login is stored encrypted, and the key that decrypts it is never stored on this host.
+
+simple-oauth derives a per-user key `K = HKDF-SHA256(master secret, salt "simple-oauth resource key v1", info aud + "\n" + sub)` when it issues an access token for this resource, encrypts `K` to imap-tool's X25519 public key (JWE, `ECDH-ES` with `A256GCM`), and puts it in the token's `rk` claim. The token's signature covers `rk`. `ImapTokenVerifier` unwraps it with `RESOURCE_KEY_JWK`. A missing `rk`, a foreign `kid` or a failed unwrap leaves `key=None`: the token still verifies, so a key mismatch shows up as a tool error instead of a sign-in loop.
+
+`CREDENTIALS_DB` holds one row per user, `credentials(id, nonce, ciphertext, updated_at)`:
+
+- `id = base64url(HMAC-SHA256(K, "imap-tool credential id v1"))`, so the table names no one and a row can be found only with `K` in hand
+- the row's AES-256-GCM key is `HKDF-SHA256(K, salt "imap-tool credential v1")`, over the JSON `{server, username, password}`, with `id` as AAD
+
+A copy of the database, even together with `RESOURCE_KEY_JWK`, decrypts nothing without a user's access token. Root on a host that runs both imap-tool and simple-oauth can read everything, since the master secret is there too. Moving the services to separate hosts closes that without a protocol change. Rotating either the master secret or the resource key makes every row unreadable, and each user enters their login again.
+
+`MailboxPool` keeps one connection per row `id`, each with its own lock, so one user's calls run in order and different users run in parallel. The password is read from the row only to log in. A connection unused for 300 seconds is closed when the next request arrives. There is no timer thread.
+
+### Setup page
+
+`remote_setup.py` serves `/setup` on the resource's origin. It runs a browser OAuth flow against `OAUTH_ISSUER` (client `SETUP_CLIENT_ID`, PKCE S256, `prompt=login`, resource `MCP_RESOURCE_URL`) to get an access token carrying `rk`. The callback checks `state`, which lives in process memory for 600 seconds and is also bound to the browser by a `setup_state` cookie, exchanges the code, verifies the token and keeps it as the `setup` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/setup`, expiring with the token). The refresh token is dropped.
+
+The form carries a CSRF value `HMAC-SHA256(K, "imap-tool setup csrf v1")`. Saving tests the login with a 15-second timeout, then stores the row and closes that user's open connection. Every response is `no-store`, and the HTML has the CSP `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'` and no JavaScript. Setup logs only `setup=<stored|deleted|login_failed> sub=<sub>`.
+
+### Cutover
+
+simple-oauth deploys first with `resourceKeys`. The old imap-tool ignores the extra `rk` claim, so the live connector keeps working. imap-tool deploys second, and then every user, the owner included, enters their login at `/setup`. There is no fallback to env credentials.
 
 ## Token rules
 
@@ -42,7 +67,7 @@ JWKS keys are cached for 600 seconds. An unknown `kid` triggers a refetch at mos
 
 ## Concurrency
 
-imapclient is not thread-safe, so one lock serializes every tool call on the shared connection. Tools run in a worker thread rather than on the event loop: a slow IMAP call must not stall simple-oauth's user-check request, which arrives while a sign-in is waiting on it. Token verification also runs in a thread because a JWKS fetch blocks.
+imapclient is not thread-safe, so each user's lock serializes that user's calls on their connection. Tools run in a worker thread rather than on the event loop: a slow IMAP call must not stall simple-oauth's user-check request, which arrives while a sign-in is waiting on it. Token verification also runs in a thread because a JWKS fetch blocks.
 
 ## Metadata routes
 
@@ -58,4 +83,4 @@ The remote server registers no write tools. A security audit decides when move, 
 
 ## Startup and secrets
 
-`serve` exits naming the first missing variable, and treats an `ALLOWED_USERS` with no entries as missing, so it never starts with an empty allowlist. `secrets.env` holds the IMAP password. The service reads it as an environment file, one literal `KEY=value` per line. It is never loaded with a shell `.` or `source`, which would interpret `$`, backticks and quotes in the password.
+`serve` exits naming the first missing or invalid variable, and treats an `ALLOWED_USERS` with no entries as missing, so it never starts with an empty allowlist. `secrets.env` holds `RESOURCE_KEY_JWK`. The service reads it as an environment file, one literal `KEY=value` per line. It is never loaded with a shell `.` or `source`, which would interpret `$`, backticks and quotes in a value.

@@ -172,9 +172,13 @@ def build_app(
     host: str = "127.0.0.1",
     port: int = 3030,
 ) -> FastMCP:
+    from .remote_setup import setup_routes  # remote_setup imports this module
+
     keys = keys or JwksCache(cfg.issuer)
-    pool = pool or MailboxPool(CredentialStore(cfg.credentials_db), cfg.servers, origin(cfg.resource))
+    store = CredentialStore(cfg.credentials_db)
+    pool = pool or MailboxPool(store, cfg.servers, origin(cfg.resource))
     allowed = parse_allowed(cfg.allowed)
+    verifier = ImapTokenVerifier(cfg.resource, cfg.issuer, allowed, keys, cfg.resource_key)
     netloc = urlparse(cfg.resource).netloc
 
     app = _RemoteMCP(
@@ -182,7 +186,7 @@ def build_app(
         host=host,
         port=port,
         streamable_http_path="/mcp",
-        token_verifier=ImapTokenVerifier(cfg.resource, cfg.issuer, allowed, keys, cfg.resource_key),
+        token_verifier=verifier,
         auth=AuthSettings(
             issuer_url=cfg.issuer,
             resource_server_url=cfg.resource,
@@ -214,6 +218,7 @@ def build_app(
     app.custom_route("/.well-known/oauth-user-check/mcp", methods=["GET", "POST"])(
         user_check_endpoint(cfg.resource, cfg.issuer, allowed, keys)
     )
+    app._custom_starlette_routes.extend(setup_routes(cfg, verifier, store, pool))
     return app
 
 

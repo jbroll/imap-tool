@@ -28,6 +28,10 @@ imap_tool/
 ├── mcp_server.py   # MCP stdio server wrapping ImapClient as tools
 ├── remote_server.py # `serve`: read-only MCP over streamable HTTP
 ├── remote_auth.py  # OAuth bearer-token checks, JWKS cache, user-check endpoint
+├── remote_setup.py # `/setup` page where each user stores their IMAP login
+├── resource_key.py # X25519 resource key, unwraps the per-user key from the token
+├── credentials.py  # IMAP logins encrypted under each user's key
+├── mailbox_pool.py # one IMAP connection per user for `serve`
 └── email_utils.py  # Email parsing: headers, body, attachments, MIME decoding
 ```
 
@@ -56,6 +60,7 @@ imap-tool mcp   # stdio server for Claude Desktop / MCP clients
 ### Remote MCP server (OAuth, streamable HTTP, read tools only)
 ```bash
 imap-tool serve --listen-port 3030   # settings from env; see docs/install.md
+imap-tool keygen                     # resource key pair for serve and simple-oauth
 ```
 
 Design decisions are in `docs/architecture.md`.
@@ -73,7 +78,7 @@ Secrets are in `secrets.env` (gitignored): never read it, and never load it with
 
 - **JSON output** — all CLI commands emit JSON to stdout for machine consumption
 - **MCP server** — `imap-tool mcp` exposes the same operations as MCP tools with typed schemas, persistent connection
-- **No database** — stateless, operates directly on IMAP
+- **No database** — the CLI and stdio server operate directly on IMAP. Only `serve` keeps a database, of encrypted per-user logins
 - **Env + flags** — connection config from IMAP_HOST/USERNAME/PASSWORD env vars, overridable with --host/--username/--password-file flags
 - **Non-destructive reads** — all fetches use BODY.PEEK[] to avoid marking as read
 - **Event-driven watch** — `watch` command uses IMAP IDLE, emits NDJSON events, auto-reconnects with exponential backoff

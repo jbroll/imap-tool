@@ -19,26 +19,35 @@ The CLI and the stdio MCP server read `IMAP_HOST`, `IMAP_USERNAME`, `IMAP_PASSWO
 
 ### Configuration
 
-`serve` takes all settings from the environment and exits with the name of the first missing variable.
+`serve` takes all settings from the environment and exits naming the first variable that is missing or invalid.
 
 | Variable | Value |
 |---|---|
-| `IMAP_HOST` | IMAP server, for example `imap.purelymail.com` |
-| `IMAP_USERNAME` | mailbox login |
-| `IMAP_PASSWORD` | an app password used only by this connector |
 | `MCP_RESOURCE_URL` | `https://mailbox.rkroll.com/mcp` |
 | `OAUTH_ISSUER` | `https://auth.rkroll.com` |
 | `ALLOWED_USERS` | comma-separated emails allowed to sign in |
+| `RESOURCE_KEY_JWK` | private X25519 JWK JSON, from `imap-tool keygen` |
+| `CREDENTIALS_DB` | `/var/lib/imap-tool/data/credentials.db` |
+| `IMAP_SERVERS` | comma-separated `imaps://host:port`, e.g. `imaps://imap.purelymail.com:993`. `imap://` (no TLS) is accepted only for loopback hosts. |
+| `SETUP_CLIENT_ID` | the setup page's OAuth `client_id`. Default `<origin of MCP_RESOURCE_URL>/oauth/client.json` |
 
-Every allowed user reads the one `IMAP_USERNAME` mailbox: adding someone's address gives them this mailbox, not theirs.
+`serve` does not read `IMAP_HOST`, `IMAP_USERNAME` or `IMAP_PASSWORD`. Each allowed user enters their own IMAP login on the setup page, and reads only that mailbox.
 
 `--listen-host` (default `127.0.0.1`) and `--listen-port` (default 3030) set the listen address.
 
+### Resource key
+
+`imap-tool keygen` prints two lines of JSON with the same random `kid`. The first, the private JWK, is `RESOURCE_KEY_JWK` in `secrets.env`. The second, the public JWK, goes in simple-oauth's `deploy/config.json` under `resourceKeys`, keyed by `https://mailbox.rkroll.com/mcp`. simple-oauth then adds the user's key to every access token for this resource. A new key pair, or a new `RESOURCE_KEY_SECRET` in simple-oauth, makes every stored login unreadable, and each user enters theirs again.
+
+### Setup page
+
+`https://mailbox.rkroll.com/setup` signs the user in through `OAUTH_ISSUER`, then shows a form for the IMAP server (one of `IMAP_SERVERS`), username and password. Saving tests the login with a 15-second timeout and stores it only if it works. The page also deletes a stored login. simple-oauth fetches the client document from `/oauth/client.json` and treats it as first-party, so no consent screen appears.
+
 ### secrets.env
 
-Put the six variables in `secrets.env` in the repo root, one `KEY=value` per line. It is gitignored. deploy.sh copies it to `/etc/imap-tool.env` (root-owned, mode 600), and the service loads it as an environment file under runit and systemd.
+Put the variables in `secrets.env` in the repo root, one `KEY=value` per line. It is gitignored. deploy.sh copies it to `/etc/imap-tool.env` (root-owned, mode 600), and the service loads it as an environment file under runit and systemd.
 
-The deployed service reads each line literally and strips one pair of matching quotes. Never load the file with a shell `.` or `source`: `$`, backticks and quotes in a password would be interpreted. To run the server locally with the same values:
+The deployed service reads each line literally and strips one pair of matching quotes. Never load the file with a shell `.` or `source`: `$`, backticks and quotes in a value would be interpreted. To run the server locally with the same values:
 
 ```bash
 python3 -c 'import os,sys; os.environ.update(l.rstrip("\n").split("=",1) for l in open("secrets.env") if "=" in l and l[0]!="#"); os.execvp("venv/bin/imap-tool",["imap-tool","serve"])'
@@ -57,7 +66,7 @@ Installs the package and its dependencies for Python 3.13 on x86_64 Linux into `
 ### Prerequisites
 
 1. DNS: an A record for `mailbox.rkroll.com` pointing at `rkr-blog.rkroll.com`, in place before the letsencrypt step.
-2. simple-oauth: `https://mailbox.rkroll.com` in `origins` in `simple-oauth/deploy/config.json`, deployed to auth.rkroll.com. simple-oauth refuses a resource whose origin is not listed.
+2. simple-oauth: `https://mailbox.rkroll.com` in `origins` and the public resource key in `resourceKeys` in `simple-oauth/deploy/config.json`, and `RESOURCE_KEY_SECRET` in its `secrets.env`, deployed to auth.rkroll.com. simple-oauth refuses a resource whose origin is not listed.
 3. Port 3030 free in `/var/lib/deploy.sh/ports/` on the VPS.
 
 ### Deploy
@@ -69,7 +78,9 @@ From the repo root:
 ../deploy.sh/deploy.sh update .   # code or secrets.env changes
 ```
 
-`deploy.conf` sets the host, the Apache proxy rule `/:3030:/`, and the service (`serve --listen-port 3030`, restart on failure, strict systemd protection, runs as the `imap-tool` user).
+`deploy.conf` sets the host, the Apache proxy rule `/:3030:/`, and the service (`serve --listen-port 3030`, restart on failure, strict systemd protection, runs as the `imap-tool` user). Strict protection makes `/var` read-only, so `BINARY_SERVICE_READ_WRITE_PATHS` opens `/var/lib/imap-tool/data` for `CREDENTIALS_DB`.
+
+Deploy simple-oauth with `resourceKeys` first. The running imap-tool ignores the extra token claim, so it keeps working until imap-tool is deployed. After the imap-tool deploy, each user, the owner included, enters their login at `/setup`.
 
 ### Smoke checks
 
@@ -85,7 +96,7 @@ The protected-resource metadata lists `https://auth.rkroll.com` in `authorizatio
 curl -s https://mailbox.rkroll.com/.well-known/oauth-protected-resource/mcp
 ```
 
-Then add the connector and call `mailbox_summary`:
+Open `https://mailbox.rkroll.com/setup`, sign in and save your IMAP login. Then add the connector and call `mailbox_summary`:
 
 ```bash
 claude mcp add --transport http mailbox https://mailbox.rkroll.com/mcp
