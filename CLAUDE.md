@@ -14,8 +14,15 @@ export IMAP_PASSWORD="secret"
 ## Testing
 
 ```bash
-pytest
+pytest                                                  # unit tests, no network
+SIMPLE_OAUTH_DIR=../simple-oauth pytest -m e2e -v       # end-to-end, unattended
 ```
+
+The `e2e` test starts greenmail in podman (users `alice@example.test` and
+`bob@example.test`), a local simple-oauth with the file mailer, and
+`imap-tool serve`, all on 127.0.0.1. It signs both users in through the setup
+page and an MCP client, and checks each sees only their own mailbox. It needs
+`podman`, `node` (24+) and `SIMPLE_OAUTH_DIR`, and is skipped otherwise.
 
 ## Project Structure
 

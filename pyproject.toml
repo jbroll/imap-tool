@@ -30,3 +30,7 @@ imap-tool = "imap_tool.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["imap_tool*"]
+
+[tool.pytest.ini_options]
+markers = ["e2e: needs podman, node and SIMPLE_OAUTH_DIR; run with -m e2e"]
+addopts = "-m 'not e2e'"
