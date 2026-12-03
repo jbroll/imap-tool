@@ -13,11 +13,11 @@ dependencies = [
 
 [project.optional-dependencies]
 mcp = [
-    "mcp>=1.27",
+    "mcp>=1.27,<2",
     "pyjwt[crypto]>=2.10",
 ]
 dev = [
-    "mcp>=1.27",
+    "mcp>=1.27,<2",
     "pyjwt[crypto]>=2.10",
     "pytest",
     "pytest-asyncio",

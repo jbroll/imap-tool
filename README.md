@@ -141,6 +141,16 @@ Maintains a persistent IMAP connection across tool calls. Exposes all operations
 
 Argument and lookup errors are returned as `{"error": "...", "code": "not_found" | "bad_argument", ...}`. IMAP server errors surface as MCP tool errors. If a call fails with a connection error, the server reconnects and retries once.
 
+## Remote connector
+
+`imap-tool serve` runs a read-only MCP server over streamable HTTP with OAuth sign-in through `https://auth.rkroll.com`. It is deployed at `https://mailbox.rkroll.com/mcp`:
+
+```bash
+claude mcp add --transport http mailbox https://mailbox.rkroll.com/mcp
+```
+
+It registers six tools: `list_folders`, `mailbox_summary`, `list_emails`, `read_email`, `fetch_attachment`, `search_emails`. Write tools are not available remotely. Build, configuration and deployment are in [docs/install.md](docs/install.md).
+
 ## Watch Mode
 
 The `watch` command uses IMAP IDLE for real-time email monitoring, outputting NDJSON events:
@@ -178,6 +188,8 @@ imap_tool/
 ├── connection.py   # ImapConfig from env vars / CLI flags
 ├── listener.py     # ImapWatcher — IDLE-based folder monitoring, NDJSON events
 ├── mcp_server.py   # MCP stdio server wrapping ImapClient as tools
+├── remote_server.py # `serve`: read-only MCP over streamable HTTP
+├── remote_auth.py  # OAuth bearer-token checks, JWKS cache, user-check endpoint
 └── email_utils.py  # Email parsing: headers, body, attachments, MIME decoding
 ```
 

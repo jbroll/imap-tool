@@ -7,6 +7,9 @@ IMAP email client for LLM agents. Two interfaces over one `ImapClient`:
   connection and typed tool schemas. Configure an MCP client with
   `{"command": "imap-tool", "args": ["mcp"]}`. Needs the `mcp` extra
   (`pip install -e ".[mcp]"`).
+- Remote MCP server: `imap-tool serve`. Streamable HTTP at `/mcp` with OAuth
+  bearer tokens from `https://auth.rkroll.com`, deployed at
+  `https://mailbox.rkroll.com/mcp`. Read-only (see Remote tools below).
 
 ## Scope
 
@@ -193,7 +196,18 @@ imap-tool create-folder FOLDER
 imap-tool delete-folder FOLDER
 imap-tool watch [FOLDER...] [--full]                   # NDJSON IDLE events
 imap-tool mcp                                          # run as MCP server
+imap-tool serve [--listen-host HOST] [--listen-port N] # remote MCP server (HTTP, OAuth)
 ```
+
+### Remote tools
+
+`serve` registers only `list_folders`, `mailbox_summary`, `list_emails`,
+`read_email`, `fetch_attachment` and `search_emails`, with the same
+parameters and results as the stdio server. Mutation and folder-management
+tools are not available over the remote server. It takes `IMAP_HOST`,
+`IMAP_USERNAME`, `IMAP_PASSWORD`, `MCP_RESOURCE_URL`, `OAUTH_ISSUER` and
+`ALLOWED_USERS` from the environment (all required) and ignores CLI
+connection flags.
 
 Differences from the MCP tools:
 

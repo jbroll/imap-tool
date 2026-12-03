@@ -26,6 +26,8 @@ imap_tool/
 ├── connection.py   # ImapConfig from env vars / CLI flags
 ├── listener.py     # ImapWatcher — IDLE-based folder monitoring, NDJSON events
 ├── mcp_server.py   # MCP stdio server wrapping ImapClient as tools
+├── remote_server.py # `serve`: read-only MCP over streamable HTTP
+├── remote_auth.py  # OAuth bearer-token checks, JWKS cache, user-check endpoint
 └── email_utils.py  # Email parsing: headers, body, attachments, MIME decoding
 ```
 
@@ -44,12 +46,20 @@ imap-tool append Drafts reply.eml --flags draft
 imap-tool watch INBOX --full
 ```
 
-`llm.txt` documents the full CLI and MCP surface. Keep it, `README.md`, and this file in sync with `cli.py` and `mcp_server.py`.
+`llm.txt` documents the full CLI and MCP surface. Keep it, `README.md`, and this file in sync with `cli.py`, `mcp_server.py` and `remote_server.py`.
 
 ### MCP server (persistent connection, tool discovery)
 ```bash
 imap-tool mcp   # stdio server for Claude Desktop / MCP clients
 ```
+
+### Remote MCP server (OAuth, streamable HTTP, read tools only)
+```bash
+imap-tool serve --listen-port 3030   # settings from env; see docs/install.md
+make build                           # build/ for deploy.sh binary_service
+```
+
+Deployed to `https://mailbox.rkroll.com/mcp` with `../deploy.sh/deploy.sh update .`. Secrets are in `secrets.env` (gitignored): never read it, and never load it with a shell `source`.
 
 ## Design Principles
 
