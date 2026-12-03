@@ -6,12 +6,13 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
-from imap_tool import mcp_server
 from imap_tool.client import ImapClient
 from imap_tool.connection import ImapConfig
-from imap_tool.remote_server import ServeConfig, build_app
+from imap_tool.credentials import CredentialStore
+from imap_tool.mailbox_pool import KEY_UNAVAILABLE, MailboxPool
+from imap_tool.remote_server import ImapServer, ServeConfig, build_app, parse_servers
 
-from .conftest import AUD, ISS, raw_token
+from .conftest import AUD, ISS, VECTOR, raw_token, wrap
 
 READ_TOOL_NAMES = {
     "list_folders",
@@ -32,13 +33,26 @@ METADATA_BODY = {
 ACCEPT = "application/json, text/event-stream"
 
 
+SERVER = ImapServer("imaps://imap.example.test:993", "imap.example.test", 993, True)
+KEYS = {"john@rkroll.com": b"\x01" * 32, "alice@example.test": b"\x02" * 32}
+
+
 @pytest.fixture
-def cfg():
-    return ServeConfig(resource=AUD, issuer=ISS, allowed="john@rkroll.com")
+def cfg(tmp_path, resource_key):
+    return ServeConfig(
+        resource=AUD,
+        issuer=ISS,
+        allowed=",".join(KEYS),
+        resource_key=resource_key,
+        credentials_db=str(tmp_path / "credentials.db"),
+        servers=[SERVER],
+        setup_client_id="https://mailbox.example/oauth/client.json",
+    )
 
 
 class FakeClient:
-    def __init__(self):
+    def __init__(self, username):
+        self.username = username
         self.in_list = False
 
     def list_folders(self):
@@ -46,22 +60,48 @@ class FakeClient:
         self.in_list = True
         try:
             time.sleep(0.02)
-            return ["INBOX"]
+            return [f"INBOX-{self.username}"]
         finally:
             self.in_list = False
 
-
-@pytest.fixture
-def fake(monkeypatch):
-    client = FakeClient()
-    monkeypatch.setattr(mcp_server, "_config", object())
-    monkeypatch.setattr(mcp_server, "_client", client)
-    return client
+    def disconnect(self):
+        pass
 
 
 @pytest.fixture
-def http(cfg, cache, fake):
-    app = build_app(cfg, keys=cache).streamable_http_app()
+def clients():
+    return {}
+
+
+@pytest.fixture
+def pool(cfg, clients):
+    store = CredentialStore(cfg.credentials_db)
+    for sub, key in KEYS.items():
+        store.put(key, {"server": SERVER.url, "username": sub, "password": f"secret-pw-{sub}"})
+
+    def connect(config):
+        assert config.password == f"secret-pw-{config.username}"
+        return clients.setdefault(config.username, FakeClient(config.username))
+
+    return MailboxPool(store, [SERVER], "https://mailbox.example", connect=connect)
+
+
+@pytest.fixture
+def fake(clients):
+    return clients.setdefault("john@rkroll.com", FakeClient("john@rkroll.com"))
+
+
+@pytest.fixture
+def user_token(make_token):
+    def make(sub="john@rkroll.com"):
+        return make_token(sub=sub, rk=wrap(KEYS[sub], VECTOR["resource_public_jwk"]))
+
+    return make
+
+
+@pytest.fixture
+def http(cfg, cache, pool, fake):
+    app = build_app(cfg, keys=cache, pool=pool).streamable_http_app()
     with TestClient(app, base_url="https://mailbox.example") as client:
         yield client
 
@@ -179,12 +219,12 @@ class RecordingConnection:
 MESSAGE = b"From: a@example.com\r\nTo: b@example.com\r\nSubject: hi\r\nMessage-ID: <m@x>\r\n\r\nbody\r\n"
 
 
-def test_read_email_does_not_set_seen(http, make_token, monkeypatch):
+def test_read_email_does_not_set_seen(http, user_token, clients):
     conn = RecordingConnection()
     client = ImapClient(ImapConfig())
     client._client = conn
-    monkeypatch.setattr(mcp_server, "_client", client)
-    m = Mcp(http, make_token())
+    clients["john@rkroll.com"] = client
+    m = Mcp(http, user_token())
     m.initialize()
     result = m.call("tools/call", {"name": "read_email", "arguments": {"folder": "INBOX", "uid": 7}})
     assert result["result"]["isError"] is False
@@ -192,7 +232,7 @@ def test_read_email_does_not_set_seen(http, make_token, monkeypatch):
     assert not any(item.startswith(("BODY[", "RFC822")) for item in conn.fetched)
 
 
-def test_imap_failure_is_error_result(http, make_token, fake, monkeypatch):
+def test_imap_failure_is_error_result(http, user_token, fake):
     calls = []
 
     def boom(*a, **k):
@@ -200,8 +240,7 @@ def test_imap_failure_is_error_result(http, make_token, fake, monkeypatch):
         raise OSError("socket closed")
 
     fake.fetch_email = boom
-    monkeypatch.setattr(mcp_server, "_reconnect", lambda: fake)
-    m = Mcp(http, make_token())
+    m = Mcp(http, user_token())
     m.initialize()
     result = m.call("tools/call", {"name": "read_email", "arguments": {"folder": "INBOX", "uid": 7}})
     assert result["result"]["isError"] is True
@@ -209,11 +248,11 @@ def test_imap_failure_is_error_result(http, make_token, fake, monkeypatch):
     assert len(calls) == 2
 
 
-def test_concurrent_calls_serialize(http, make_token):
+def test_concurrent_calls_serialize(http, user_token):
     results = []
 
     def worker():
-        m = Mcp(http, make_token())
+        m = Mcp(http, user_token())
         m.initialize()
         results.append(m.call("tools/call", {"name": "list_folders", "arguments": {}}))
 
@@ -227,44 +266,123 @@ def test_concurrent_calls_serialize(http, make_token):
         assert r["result"]["isError"] is False
 
 
-def test_logs_have_no_token_or_password(http, make_token, caplog, monkeypatch):
-    monkeypatch.setenv("IMAP_PASSWORD", "super-secret-pw")
-    token = make_token()
-    with caplog.at_level(logging.INFO):
+def test_logs_have_no_token_or_password(http, user_token, caplog):
+    token = user_token()
+    with caplog.at_level(logging.DEBUG):
         m = Mcp(http, token)
         m.initialize()
         m.call("tools/call", {"name": "list_folders", "arguments": {}})
     text = caplog.text
     assert token not in text
-    assert "super-secret-pw" not in text
+    assert "secret-pw" not in text
 
 
-def test_log_line_names_tool_and_sub(http, make_token, caplog):
+def test_two_users_reach_their_own_mailbox(http, user_token, caplog):
     with caplog.at_level(logging.INFO, logger="imap-tool.remote"):
-        m = Mcp(http, make_token())
+        for sub in KEYS:
+            m = Mcp(http, user_token(sub))
+            m.initialize()
+            result = m.call("tools/call", {"name": "list_folders", "arguments": {}})
+            assert result["result"]["structuredContent"]["result"] == [{"folder": f"INBOX-{sub}"}]
+    lines = [r.getMessage() for r in caplog.records if r.name == "imap-tool.remote"]
+    assert lines == [f"tool=list_folders sub={sub}" for sub in KEYS]
+    assert "secret-pw" not in caplog.text
+
+
+def test_token_without_rk_is_key_error(http, make_token):
+    m = Mcp(http, make_token())
+    m.initialize()
+    result = m.call("tools/call", {"name": "list_folders", "arguments": {}})
+    assert result["result"]["isError"] is True
+    assert result["result"]["content"][0]["text"] == f"Error executing tool list_folders: {KEY_UNAVAILABLE}"
+
+
+def test_log_line_names_tool_and_sub(http, user_token, caplog):
+    with caplog.at_level(logging.INFO, logger="imap-tool.remote"):
+        m = Mcp(http, user_token())
         m.initialize()
         m.call("tools/call", {"name": "list_folders", "arguments": {}})
     lines = [r.getMessage() for r in caplog.records if r.name == "imap-tool.remote"]
     assert lines == ["tool=list_folders sub=john@rkroll.com"]
 
 
-ENV_ORDER = ["IMAP_HOST", "IMAP_USERNAME", "IMAP_PASSWORD", "MCP_RESOURCE_URL", "OAUTH_ISSUER", "ALLOWED_USERS"]
+VALID_ENV = {
+    "MCP_RESOURCE_URL": AUD,
+    "OAUTH_ISSUER": ISS,
+    "ALLOWED_USERS": "john@rkroll.com",
+    "RESOURCE_KEY_JWK": json.dumps(VECTOR["resource_private_jwk"]),
+    "CREDENTIALS_DB": "/tmp/unused.db",
+    "IMAP_SERVERS": "imaps://imap.example.com:993",
+}
 
 
-@pytest.mark.parametrize("missing", ENV_ORDER)
-def test_serve_missing_env_exits(monkeypatch, missing):
-    for name in ENV_ORDER:
-        monkeypatch.setenv(name, "v")
-    monkeypatch.delenv(missing, raising=False)
+@pytest.fixture
+def env(monkeypatch):
+    for name in ("IMAP_HOST", "IMAP_USERNAME", "IMAP_PASSWORD", "SETUP_CLIENT_ID"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in VALID_ENV.items():
+        monkeypatch.setenv(name, value)
+    return monkeypatch
+
+
+def exit_message(env, **values):
+    for name, value in values.items():
+        env.setenv(name, value)
     with pytest.raises(SystemExit) as exc:
         ServeConfig.from_env()
-    assert str(exc.value) == f"missing environment variable: {missing}"
+    return str(exc.value)
 
 
-def test_serve_allowed_users_without_entries_exits(monkeypatch):
-    for name in ENV_ORDER:
-        monkeypatch.setenv(name, "v")
-    monkeypatch.setenv("ALLOWED_USERS", " , ")
-    with pytest.raises(SystemExit) as exc:
-        ServeConfig.from_env()
-    assert str(exc.value) == "missing environment variable: ALLOWED_USERS"
+def test_serve_env_valid(env):
+    cfg = ServeConfig.from_env()
+    assert cfg.resource_key.kid == VECTOR["resource_private_jwk"]["kid"]
+    assert cfg.servers == [ImapServer("imaps://imap.example.com:993", "imap.example.com", 993, True)]
+    assert cfg.credentials_db == "/tmp/unused.db"
+    assert cfg.setup_client_id == "https://mailbox.example/oauth/client.json"
+
+
+def test_serve_setup_client_id_from_env(env):
+    env.setenv("SETUP_CLIENT_ID", "client-1")
+    assert ServeConfig.from_env().setup_client_id == "client-1"
+
+
+@pytest.mark.parametrize("missing", list(VALID_ENV))
+def test_serve_missing_env_exits(env, missing):
+    env.delenv(missing)
+    assert exit_message(env) == f"missing environment variable: {missing}"
+
+
+def test_serve_allowed_users_without_entries_exits(env):
+    assert exit_message(env, ALLOWED_USERS=" , ") == "missing environment variable: ALLOWED_USERS"
+
+
+@pytest.mark.parametrize("jwk", [
+    "not json",
+    json.dumps(VECTOR["resource_public_jwk"]),
+    json.dumps({**VECTOR["resource_private_jwk"], "crv": "Ed25519"}),
+])
+def test_serve_bad_resource_key_exits(env, jwk):
+    message = exit_message(env, RESOURCE_KEY_JWK=jwk)
+    assert message == "invalid environment variable: RESOURCE_KEY_JWK"
+    assert VECTOR["resource_private_jwk"]["d"] not in message
+
+
+@pytest.mark.parametrize("servers", [
+    "imap://imap.example.com:143",
+    "imaps://imap.example.com",
+    "https://imap.example.com:993",
+    "imaps://u:p@imap.example.com:993",
+    "imaps://imap.example.com:993/INBOX",
+    "imaps://imap.example.com:99999",
+    " , ",
+])
+def test_serve_bad_imap_servers_exits(env, servers):
+    assert exit_message(env, IMAP_SERVERS=servers) == "invalid environment variable: IMAP_SERVERS"
+
+
+def test_parse_servers_accepts_loopback_plain_imap():
+    assert parse_servers("imaps://imap.example.com:993, imap://127.0.0.1:3143,imap://localhost:143") == [
+        ImapServer("imaps://imap.example.com:993", "imap.example.com", 993, True),
+        ImapServer("imap://127.0.0.1:3143", "127.0.0.1", 3143, False),
+        ImapServer("imap://localhost:143", "localhost", 143, False),
+    ]

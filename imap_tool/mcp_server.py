@@ -15,7 +15,8 @@ from __future__ import annotations
 import base64
 import binascii
 import logging
-from typing import Any
+from contextvars import ContextVar
+from typing import Any, Protocol
 
 from imapclient.exceptions import IMAPClientAbortError
 from mcp.server.fastmcp import FastMCP
@@ -42,8 +43,20 @@ _client: ImapClient | None = None
 _config: ImapConfig | None = None
 
 
+class ClientSource(Protocol):
+    def get(self) -> ImapClient: ...
+
+    def reconnect(self) -> ImapClient: ...
+
+
+# Set per call by the remote server; the stdio server leaves it unset and uses the globals.
+client_source: ContextVar[ClientSource | None] = ContextVar("client_source", default=None)
+
+
 def _get_client() -> ImapClient:
     global _client, _config
+    if source := client_source.get():
+        return source.get()
     if _config is None:
         _config = ImapConfig.from_env()
         _config.validate()
@@ -55,6 +68,8 @@ def _get_client() -> ImapClient:
 
 def _reconnect() -> ImapClient:
     global _client
+    if source := client_source.get():
+        return source.reconnect()
     if _client is not None:
         _client.disconnect()
         _client = None

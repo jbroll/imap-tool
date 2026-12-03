@@ -188,3 +188,13 @@ class TestPasswordFile:
         monkeypatch.setattr("sys.stdin", io.StringIO("stdin-password\n"))
         result = _read_password_file("-")
         assert result == "stdin-password"
+
+
+def test_keygen_prints_matching_key_pair(capsys, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["imap-tool", "keygen"])
+    main()
+    private, public = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert private["kid"] == public["kid"] and private["kid"]
+    assert private["crv"] == public["crv"] == "X25519"
+    assert "d" in private and "d" not in public
+    assert {k: v for k, v in private.items() if k != "d"} == public

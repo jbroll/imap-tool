@@ -494,12 +494,25 @@ Requires IMAP_HOST, IMAP_USERNAME, IMAP_PASSWORD environment variables.""")
 Run the read-only MCP tools over streamable HTTP at /mcp, behind OAuth bearer
 tokens issued by OAUTH_ISSUER and restricted to ALLOWED_USERS.
 
-Requires IMAP_HOST, IMAP_USERNAME, IMAP_PASSWORD, MCP_RESOURCE_URL,
-OAUTH_ISSUER and ALLOWED_USERS environment variables.""")
+Each user's IMAP login is stored encrypted in CREDENTIALS_DB under a key that
+arrives, encrypted to RESOURCE_KEY_JWK, inside their access token.
+
+Requires MCP_RESOURCE_URL, OAUTH_ISSUER, ALLOWED_USERS, RESOURCE_KEY_JWK,
+CREDENTIALS_DB and IMAP_SERVERS (comma-separated imaps://host:port; imap://
+only for loopback hosts). SETUP_CLIENT_ID defaults to
+<origin of MCP_RESOURCE_URL>/oauth/client.json.""")
     p.add_argument("--listen-host", dest="listen_host", default="127.0.0.1",
                    help="Address to bind (default: 127.0.0.1)")
     p.add_argument("--listen-port", dest="listen_port", type=int, default=3030,
                    help="Port to bind (default: 3030)")
+
+    # keygen
+    sub.add_parser("keygen",
+        help="Generate the X25519 resource key pair for serve",
+        description="""\
+Print a new X25519 key pair as two lines of JSON: the private JWK for serve's
+RESOURCE_KEY_JWK, then the public JWK for simple-oauth's resourceKeys. Both
+carry the same random kid.""")
 
     # watch
     p = sub.add_parser("watch",
@@ -537,6 +550,12 @@ def main() -> None:
     if args.command == "mcp":
         from .mcp_server import run_mcp_server
         run_mcp_server()
+        return
+
+    if args.command == "keygen":
+        from .resource_key import generate_keypair
+        for jwk in generate_keypair():
+            print(json.dumps(jwk))
         return
 
     if args.command == "serve":

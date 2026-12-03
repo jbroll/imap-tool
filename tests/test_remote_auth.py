@@ -16,7 +16,7 @@ from imap_tool.remote_auth import (
     verify_jwt,
 )
 
-from .conftest import ALLOWED, AUD, ISS, jwk, raw_token
+from .conftest import ALLOWED, AUD, ISS, VECTOR, b64d, b64e, jwk, raw_token, wrap
 
 
 def verify(token, cache, typ="at+jwt", now=None):
@@ -134,20 +134,20 @@ def test_parse_allowed_trims_and_lowercases():
 
 
 @pytest.mark.asyncio
-async def test_verifier_rejects_sub_not_allowed(make_token, cache):
-    verifier = ImapTokenVerifier(AUD, ISS, ALLOWED, cache)
+async def test_verifier_rejects_sub_not_allowed(make_token, cache, resource_key):
+    verifier = ImapTokenVerifier(AUD, ISS, ALLOWED, cache, resource_key)
     assert await verifier.verify_token(make_token(sub="eve@x")) is None
 
 
 @pytest.mark.asyncio
-async def test_verifier_rejects_bad_token(make_token, cache):
-    verifier = ImapTokenVerifier(AUD, ISS, ALLOWED, cache)
+async def test_verifier_rejects_bad_token(make_token, cache, resource_key):
+    verifier = ImapTokenVerifier(AUD, ISS, ALLOWED, cache, resource_key)
     assert await verifier.verify_token(make_token(iss="https://evil.example")) is None
 
 
 @pytest.mark.asyncio
-async def test_verifier_returns_scopes(make_token, cache):
-    verifier = ImapTokenVerifier(AUD, ISS, ALLOWED, cache)
+async def test_verifier_returns_scopes(make_token, cache, resource_key):
+    verifier = ImapTokenVerifier(AUD, ISS, ALLOWED, cache, resource_key)
     token = make_token(sub="John@RKRoll.com", scope="mcp extra")
     access = await verifier.verify_token(token)
     assert access.token == token
@@ -156,6 +156,34 @@ async def test_verifier_returns_scopes(make_token, cache):
     assert access.scopes == ["mcp", "extra"]
     assert access.resource == AUD
     assert isinstance(access.expires_at, int)
+
+
+@pytest.mark.asyncio
+async def test_verifier_unwraps_rk(make_token, cache, resource_key):
+    verifier = ImapTokenVerifier(AUD, ISS, ALLOWED, cache, resource_key)
+    access = await verifier.verify_token(make_token(rk=VECTOR["rk"]))
+    assert access.key == b64d(VECTOR["K"])
+    assert VECTOR["K"] not in repr(access) and "key" not in access.model_dump()
+
+
+def _flip_tag(rk):
+    head, tag = rk.rsplit(".", 1)
+    raw = bytearray(b64d(tag))
+    raw[0] ^= 1
+    return f"{head}.{b64e(bytes(raw))}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("claims", [
+    {},
+    {"rk": wrap(b"k" * 32, {**VECTOR["resource_public_jwk"], "kid": "other"})},
+    {"rk": _flip_tag(VECTOR["rk"])},
+    {"rk": 42},
+])
+async def test_verifier_accepts_token_without_usable_rk(make_token, cache, resource_key, claims):
+    verifier = ImapTokenVerifier(AUD, ISS, ALLOWED, cache, resource_key)
+    access = await verifier.verify_token(make_token(**claims))
+    assert access is not None and access.key is None
 
 
 @pytest.fixture

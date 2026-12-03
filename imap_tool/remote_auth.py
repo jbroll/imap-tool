@@ -11,8 +11,11 @@ import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from mcp.server.auth.provider import AccessToken, TokenVerifier
+from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+
+from .resource_key import ResourceKey
 
 CACHE_SECONDS = 600
 REFETCH_SECONDS = 30
@@ -106,14 +109,25 @@ async def _verify(token: str, typ: str, resource: str, issuer: str, keys: JwksCa
 
 class ImapAccessToken(AccessToken):
     sub: str
+    key: bytes | None = Field(default=None, repr=False, exclude=True)
 
 
 class ImapTokenVerifier(TokenVerifier):
-    def __init__(self, resource: str, issuer: str, allowed: frozenset[str], keys: JwksCache):
+    def __init__(
+        self, resource: str, issuer: str, allowed: frozenset[str], keys: JwksCache, resource_key: ResourceKey
+    ):
         self.resource = resource
         self.issuer = issuer
         self.allowed = allowed
         self.keys = keys
+        self.resource_key = resource_key
+
+    def _unwrap(self, rk: object) -> bytes | None:
+        # A token without a usable rk still verifies; the tools then report the key problem.
+        try:
+            return self.resource_key.unwrap(rk) if isinstance(rk, str) else None
+        except ValueError:
+            return None
 
     async def verify_token(self, token: str) -> AccessToken | None:
         try:
@@ -127,6 +141,7 @@ class ImapTokenVerifier(TokenVerifier):
                 scopes=claims.get("scope", "").split(),
                 expires_at=claims["exp"],
                 resource=self.resource,
+                key=self._unwrap(claims.get("rk")),
             )
         except (AuthError, KeyError, AttributeError, ValueError):
             return None

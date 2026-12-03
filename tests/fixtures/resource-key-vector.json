@@ -1,0 +1,27 @@
+{
+  "secret": "yqSs45TtMh1KK79oVDjxnlQ7bfEwU1GhIcXZKgaC5Hg",
+  "aud": "https://mailbox.example.com/mcp",
+  "sub": "alice@example.com",
+  "K": "IbiguMH1B-Z2usM2HqYaQu6GN5BRgqcNPOj7hLfrTdA",
+  "resource_private_jwk": {
+    "crv": "X25519",
+    "d": "kHGdOSEonj0qcl7gZwesC38Mvw9DfCK79wQ1-_3jFlI",
+    "x": "2S9vNALUFmGiYCKB9QsXUT1uv9BsoJogkN9f1K7mD3Q",
+    "kty": "OKP",
+    "kid": "bdEwjfwofME"
+  },
+  "resource_public_jwk": {
+    "crv": "X25519",
+    "x": "2S9vNALUFmGiYCKB9QsXUT1uv9BsoJogkN9f1K7mD3Q",
+    "kty": "OKP",
+    "kid": "bdEwjfwofME"
+  },
+  "ephemeral_private_jwk": {
+    "crv": "X25519",
+    "d": "MN46TPxdl31b39g2GHA_OaGsR8n1DFN3HEaiFFnma08",
+    "x": "wXGWjzImib4j9LxEo-IR09a9bJrvbG6IT5roBuSJQnk",
+    "kty": "OKP"
+  },
+  "iv": "S2TGA_cc1S_KT4jV",
+  "rk": "eyJhbGciOiJFQ0RILUVTIiwiZW5jIjoiQTI1NkdDTSIsImtpZCI6ImJkRXdqZndvZk1FIiwiZXBrIjp7Imt0eSI6Ik9LUCIsImNydiI6IlgyNTUxOSIsIngiOiJ3WEdXanpJbWliNGo5THhFby1JUjA5YTliSnJ2Ykc2SVQ1cm9CdVNKUW5rIn19..S2TGA_cc1S_KT4jV.quoQ9EhWofbnTcP5obnuFN4sFApR7sVxNyV4lyTEZYs.QMvZGLR05HdKGN0JpY8dTA"
+}
