@@ -15,6 +15,7 @@ from imap_tool.credentials import CredentialStore
 from imap_tool.mailbox_pool import KEY_UNAVAILABLE
 from imap_tool.remote_auth import ImapTokenVerifier
 from imap_tool.remote_server import ImapServer, ServeConfig, build_app
+from imap_tool import remote_setup
 from imap_tool.remote_setup import setup_routes
 
 from .conftest import ALLOWED, AUD, ISS, VECTOR, wrap
@@ -24,7 +25,7 @@ CLIENT_ID = f"{ORIGIN}/oauth/client.json"
 SERVER = ImapServer("imaps://imap.example.test:993", "imap.example.test", 993, True)
 OTHER = ImapServer("imaps://mail.other.test:993", "mail.other.test", 993, True)
 K = b"\x07" * 32
-CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"
+CSP = f"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' {ISS}"
 PASSWORD = "a>b\"c&d;9FW<'"
 
 
@@ -106,6 +107,12 @@ def cookie(tok):
 def start(h):
     response = h.client.get("/setup")
     return parse_qs(urlparse(response.headers["location"]).query)["state"][0]
+
+
+def callback(h, state):
+    h.client.cookies.clear()
+    params = {"code": "c1", "state": state}
+    return h.client.get("/setup/callback", params=params, headers={"Cookie": f"setup_state={state}"})
 
 
 def post(h, tok, path="/setup", **form):
@@ -193,6 +200,24 @@ def test_callback_expired_state_400(h):
     h.now += 601
     assert h.client.get("/setup/callback", params={"code": "c1", "state": state}).status_code == 400
     assert h.posts == []
+
+
+def test_prune_drops_expired_states_and_keeps_fresh_ones(h):
+    old = start(h)
+    h.now += 300
+    fresh = start(h)
+    h.now += 301
+    start(h)
+    assert callback(h, old).status_code == 400
+    assert callback(h, fresh).status_code == 302
+
+
+def test_pending_states_capped_dropping_oldest(h, monkeypatch):
+    monkeypatch.setattr(remote_setup, "MAX_PENDING", 3)
+    states = [start(h) for _ in range(4)]
+    assert callback(h, states[0]).status_code == 400
+    assert [callback(h, s).status_code for s in states[1:]] == [302, 302, 302]
+    assert len(h.posts) == 3
 
 
 def test_callback_from_another_browser_400(h):
@@ -284,6 +309,16 @@ def test_post_success_stores_and_replaces(h, token, caplog):
     assert h.store.get(K) == {"server": OTHER.url, "username": "other", "password": "pw2"}
     assert h.pool.closed == [K, K]
     assert "Login stored, updated" in h.client.get("/setup", headers=cookie(token())).text
+
+
+def test_cookie_expiring_after_post_redirects_follow_up_to_allowed_form_action(h, token):
+    form_csp = h.client.get("/setup", headers=cookie(token())).headers["content-security-policy"]
+    response = post(h, token())
+    assert response.status_code == 303
+    follow_up = h.client.get(response.headers["location"], headers=cookie(token(exp=int(time.time()) - 60)))
+    assert follow_up.status_code == 302
+    url = urlparse(follow_up.headers["location"])
+    assert form_csp.endswith(f"form-action 'self' {url.scheme}://{url.netloc}")
 
 
 def test_expired_cookie_post_redirects_to_authorize(h, token):

@@ -6,6 +6,7 @@ import functools
 import ipaddress
 import logging
 import os
+import sqlite3
 from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import urlparse
@@ -175,7 +176,10 @@ def build_app(
     from .remote_setup import setup_routes  # remote_setup imports this module
 
     keys = keys or JwksCache(cfg.issuer)
-    store = CredentialStore(cfg.credentials_db)
+    try:
+        store = CredentialStore(cfg.credentials_db)
+    except sqlite3.Error:
+        raise SystemExit("invalid environment variable: CREDENTIALS_DB") from None
     pool = pool or MailboxPool(store, cfg.servers, origin(cfg.resource))
     allowed = parse_allowed(cfg.allowed)
     verifier = ImapTokenVerifier(cfg.resource, cfg.issuer, allowed, keys, cfg.resource_key)

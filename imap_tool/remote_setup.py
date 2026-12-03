@@ -30,8 +30,8 @@ from .resource_key import b64url
 logger = logging.getLogger("imap-tool.remote")
 
 STATE_SECONDS = 600
+MAX_PENDING = 1000
 NO_STORE = {"Cache-Control": "no-store"}
-CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"
 
 PAGE = Template("""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Mailbox setup</title>
@@ -83,14 +83,6 @@ def _field(form: FormData, name: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _page(body: str, status: int = 200) -> HTMLResponse:
-    return HTMLResponse(PAGE.substitute(body=body), status, headers={**NO_STORE, "Content-Security-Policy": CSP})
-
-
-def _message(text: str, status: int) -> HTMLResponse:
-    return _page(f"<p>{escape(text)}</p>", status)
-
-
 def setup_routes(
     cfg: ServeConfig,
     verifier: ImapTokenVerifier,
@@ -108,15 +100,28 @@ def setup_routes(
     resource = urlparse(cfg.resource)
     secure = not (resource.scheme == "http" and _is_loopback(resource.hostname or ""))
     servers = {s.url: s for s in cfg.servers}
-    pending: dict[str, tuple[str, float]] = {}  # state -> (PKCE verifier, created)
+    # Browsers apply form-action to the redirects after a post, which end at the issuer once the cookie expires.
+    csp = f"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' {origin(cfg.issuer)}"
+    pending: dict[str, tuple[str, float]] = {}  # state -> (PKCE verifier, created), oldest first
+
+    def html(body: str, status: int = 200) -> HTMLResponse:
+        return HTMLResponse(PAGE.substitute(body=body), status, headers={**NO_STORE, "Content-Security-Policy": csp})
+
+    def message(text: str, status: int) -> HTMLResponse:
+        return html(f"<p>{escape(text)}</p>", status)
 
     def prune() -> None:
         cutoff = clock() - STATE_SECONDS
-        for state in [s for s, (_, created) in pending.items() if created < cutoff]:
-            del pending[state]
+        while pending:
+            oldest = next(iter(pending))
+            if pending[oldest][1] >= cutoff:
+                return
+            del pending[oldest]
 
     def authorize() -> Response:
         prune()
+        if len(pending) >= MAX_PENDING:
+            del pending[next(iter(pending))]
         state, verifier_code = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
         pending[state] = (verifier_code, clock())
         query = urlencode({
@@ -143,7 +148,7 @@ def setup_routes(
         if not isinstance(token, ImapAccessToken):
             return authorize()
         if token.key is None:
-            return _message(KEY_UNAVAILABLE, 500)
+            return message(KEY_UNAVAILABLE, 500)
         return token
 
     async def posted(request: Request) -> tuple[ImapAccessToken, FormData] | Response:
@@ -152,13 +157,13 @@ def setup_routes(
             return token
         form = await request.form()
         if not hmac.compare_digest(_field(form, "csrf").encode(), _csrf(token.key).encode()):
-            return _message("form expired; reload the page", 403)
+            return message("form expired; reload the page", 403)
         return token, form
 
     async def render(token: ImapAccessToken, username: str, error: str = "") -> Response:
         updated = await anyio.to_thread.run_sync(store.updated_at, token.key)
         csrf = escape(_csrf(token.key))
-        return _page(FORM.substitute(
+        return html(FORM.substitute(
             sub=escape(token.sub),
             status=escape(
                 "No mailbox login stored." if updated is None
@@ -187,7 +192,7 @@ def setup_routes(
         entry = pending.pop(state, None)
         code = request.query_params.get("code")
         if entry is None or not code or request.cookies.get("setup_state") != state:
-            return _message("sign-in expired or was not started here; open /setup again", 400)
+            return message("sign-in expired or was not started here; open /setup again", 400)
         form = {
             "grant_type": "authorization_code",
             "code": code,
@@ -198,10 +203,10 @@ def setup_routes(
         try:
             access = (await anyio.to_thread.run_sync(http_post, f"{cfg.issuer}/token", form))["access_token"]
         except Exception:
-            return _message("token exchange failed", 502)
+            return message("token exchange failed", 502)
         token = await verifier.verify_token(access) if isinstance(access, str) else None
         if not isinstance(token, ImapAccessToken):
-            return _message("not allowed", 403)
+            return message("not allowed", 403)
         response = RedirectResponse("/setup", 302, headers=NO_STORE)
         response.set_cookie(
             "setup", access, max_age=int(token.expires_at - clock()), path="/setup",
@@ -220,7 +225,7 @@ def setup_routes(
         token, form = result
         server = servers.get(_field(form, "server"))
         if server is None:
-            return _message("unknown server", 400)
+            return message("unknown server", 400)
         username, password = _field(form, "username"), _field(form, "password")
         try:
             await anyio.to_thread.run_sync(try_login, server, username, password)

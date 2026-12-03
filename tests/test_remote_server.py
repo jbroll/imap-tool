@@ -380,6 +380,13 @@ def test_serve_bad_imap_servers_exits(env, servers):
     assert exit_message(env, IMAP_SERVERS=servers) == "invalid environment variable: IMAP_SERVERS"
 
 
+def test_unwritable_credentials_db_exits(cfg, tmp_path, cache):
+    cfg.credentials_db = str(tmp_path / "missing" / "credentials.db")
+    with pytest.raises(SystemExit) as exc:
+        build_app(cfg, keys=cache)
+    assert str(exc.value) == "invalid environment variable: CREDENTIALS_DB"
+
+
 def test_parse_servers_accepts_loopback_plain_imap():
     assert parse_servers("imaps://imap.example.com:993, imap://127.0.0.1:3143,imap://localhost:143") == [
         ImapServer("imaps://imap.example.com:993", "imap.example.com", 993, True),
