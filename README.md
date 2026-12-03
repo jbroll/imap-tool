@@ -149,7 +149,7 @@ Argument and lookup errors are returned as `{"error": "...", "code": "not_found"
 claude mcp add --transport http mailbox https://mailbox.rkroll.com/mcp
 ```
 
-It registers six tools: `list_folders`, `mailbox_summary`, `list_emails`, `read_email`, `fetch_attachment`, `search_emails`. Write tools are not available remotely. Build, configuration and deployment are in [docs/install.md](docs/install.md).
+It registers six tools: `list_folders`, `mailbox_summary`, `list_emails`, `read_email`, `fetch_attachment`, `search_emails`. Write tools are not available remotely. One deployment serves one mailbox to every allowed user. Build, configuration and deployment are in [docs/install.md](docs/install.md). Modules, token checks and design decisions are in [docs/architecture.md](docs/architecture.md).
 
 ## Watch Mode
 

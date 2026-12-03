@@ -56,10 +56,18 @@ imap-tool mcp   # stdio server for Claude Desktop / MCP clients
 ### Remote MCP server (OAuth, streamable HTTP, read tools only)
 ```bash
 imap-tool serve --listen-port 3030   # settings from env; see docs/install.md
-make build                           # build/ for deploy.sh binary_service
 ```
 
-Deployed to `https://mailbox.rkroll.com/mcp` with `../deploy.sh/deploy.sh update .`. Secrets are in `secrets.env` (gitignored): never read it, and never load it with a shell `source`.
+Design decisions are in `docs/architecture.md`.
+
+## Build and Deploy
+
+```bash
+make build                        # build/ for deploy.sh binary_service
+../deploy.sh/deploy.sh update .   # deploy to https://mailbox.rkroll.com/mcp
+```
+
+Secrets are in `secrets.env` (gitignored): never read it, and never load it with a shell `source`.
 
 ## Design Principles
 

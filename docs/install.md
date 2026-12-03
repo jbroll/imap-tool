@@ -15,7 +15,7 @@ The CLI and the stdio MCP server read `IMAP_HOST`, `IMAP_USERNAME`, `IMAP_PASSWO
 
 ## Remote connector
 
-`imap-tool serve` runs a read-only MCP server over streamable HTTP at `/mcp`, bound to `127.0.0.1:3030`. Apache terminates TLS and proxies `https://mailbox.rkroll.com/mcp` to it. Sign-in goes through `https://auth.rkroll.com` (simple-oauth). Only the six read tools are registered.
+`imap-tool serve` runs a read-only MCP server over streamable HTTP at `/mcp`, bound to `127.0.0.1:3030`. Apache terminates TLS and proxies `https://mailbox.rkroll.com/mcp` to it. Sign-in goes through `https://auth.rkroll.com` (simple-oauth). Only the six read tools are registered. [architecture.md](architecture.md) covers the token checks and design.
 
 ### Configuration
 
@@ -29,6 +29,8 @@ The CLI and the stdio MCP server read `IMAP_HOST`, `IMAP_USERNAME`, `IMAP_PASSWO
 | `MCP_RESOURCE_URL` | `https://mailbox.rkroll.com/mcp` |
 | `OAUTH_ISSUER` | `https://auth.rkroll.com` |
 | `ALLOWED_USERS` | comma-separated emails allowed to sign in |
+
+Every allowed user reads the one `IMAP_USERNAME` mailbox: adding someone's address gives them this mailbox, not theirs.
 
 `--listen-host` (default `127.0.0.1`) and `--listen-port` (default 3030) set the listen address.
 
