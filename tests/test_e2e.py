@@ -134,6 +134,7 @@ def stack(tmp_path):
         oauth = start(stack, ["node", "src/main.ts"], oauth_log, cwd=SIMPLE_OAUTH_DIR, env={
             **os.environ, "SIMPLE_OAUTH_CONFIG": str(config),
             "RESOURCE_KEY_SECRET": base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode(),
+            "STORE_SECRET": base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode(),
         })
         http_ready(oauth, f"{issuer}/jwks.json", oauth_log)
 
