@@ -64,12 +64,13 @@ def verify_jwt(
 ) -> dict:
     try:
         header = jwt.get_unverified_header(token)
-        if header.get("alg") != "EdDSA" or header.get("typ") != typ:
+        kid = header.get("kid")
+        if header.get("alg") != "EdDSA" or header.get("typ") != typ or not isinstance(kid, str):
             raise AuthError("bad header")
         # iss, aud and exp are checked below to match the kit; it ignores iat and nbf.
         claims = jwt.decode(
             token,
-            keys.key(header.get("kid")),
+            keys.key(kid),
             algorithms=["EdDSA"],
             options={
                 "verify_aud": False,

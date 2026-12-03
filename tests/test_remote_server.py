@@ -11,7 +11,7 @@ from imap_tool.client import ImapClient
 from imap_tool.connection import ImapConfig
 from imap_tool.remote_server import ServeConfig, build_app
 
-from .conftest import AUD, ISS
+from .conftest import AUD, ISS, raw_token
 
 READ_TOOL_NAMES = {
     "list_folders",
@@ -138,6 +138,13 @@ def test_disallowed_sub_401(http, make_token):
     assert r.status_code == 401
 
 
+def test_non_string_kid_401(http):
+    token = raw_token({"alg": "EdDSA", "typ": "at+jwt", "kid": {}})
+    r = http.post("/mcp", headers={"Authorization": f"Bearer {token}", "Accept": ACCEPT},
+                  json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert r.status_code == 401
+
+
 def test_both_metadata_paths(http):
     for path in ("/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"):
         r = http.get(path)
@@ -252,3 +259,12 @@ def test_serve_missing_env_exits(monkeypatch, missing):
     with pytest.raises(SystemExit) as exc:
         ServeConfig.from_env()
     assert str(exc.value) == f"missing environment variable: {missing}"
+
+
+def test_serve_allowed_users_without_entries_exits(monkeypatch):
+    for name in ENV_ORDER:
+        monkeypatch.setenv(name, "v")
+    monkeypatch.setenv("ALLOWED_USERS", " , ")
+    with pytest.raises(SystemExit) as exc:
+        ServeConfig.from_env()
+    assert str(exc.value) == "missing environment variable: ALLOWED_USERS"

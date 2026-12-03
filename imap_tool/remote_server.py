@@ -63,7 +63,7 @@ class ServeConfig:
         values = {}
         for name in ENV_VARS:
             value = os.environ.get(name, "")
-            if not value:
+            if not value or (name == "ALLOWED_USERS" and not parse_allowed(value)):
                 raise SystemExit(f"missing environment variable: {name}")
             values[name] = value
         return cls(values["MCP_RESOURCE_URL"], values["OAUTH_ISSUER"], values["ALLOWED_USERS"])

@@ -16,7 +16,7 @@ from imap_tool.remote_auth import (
     verify_jwt,
 )
 
-from .conftest import ALLOWED, AUD, ISS
+from .conftest import ALLOWED, AUD, ISS, jwk, raw_token
 
 
 def verify(token, cache, typ="at+jwt", now=None):
@@ -104,6 +104,31 @@ def test_jwks_fetch_failure_raises_auth_error(make_token):
         verify(make_token(), JwksCache(ISS, fetch))
 
 
+def test_jwks_outage_recovers_on_next_verify(make_token, key):
+    answers = [OSError("down"), {"keys": [jwk(key, "k1")]}]
+
+    def fetch(url):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    cache = JwksCache(ISS, fetch)
+    with pytest.raises(AuthError):
+        verify(make_token(), cache)
+    assert verify(make_token(), cache)["sub"] == "john@rkroll.com"
+
+
+@pytest.mark.parametrize("header", [
+    {"alg": "EdDSA", "typ": "at+jwt", "kid": ["x"]},
+    {"alg": "EdDSA", "typ": "at+jwt", "kid": {}},
+    {"alg": "EdDSA", "typ": "at+jwt"},
+])
+def test_rejects_non_string_or_missing_kid(cache, header):
+    with pytest.raises(AuthError):
+        verify(raw_token(header), cache)
+
+
 def test_parse_allowed_trims_and_lowercases():
     assert parse_allowed(" John@rkroll.com ,,b@x ") == {"john@rkroll.com", "b@x"}
 
@@ -166,6 +191,11 @@ def test_user_check_rejects_missing_token(client):
     r = client.get("/check")
     assert r.status_code == 401
     assert r.headers["cache-control"] == "no-store"
+
+
+def test_user_check_non_string_kid_is_401(client):
+    r = check(client, raw_token({"alg": "EdDSA", "typ": "user-check+jwt", "kid": {}}))
+    assert r.status_code == 401
 
 
 def test_user_check_post_is_405(client, make_token):

@@ -1,3 +1,5 @@
+import base64
+import json
 import time
 
 import jwt
@@ -10,6 +12,14 @@ from imap_tool.remote_auth import JwksCache
 ISS = "https://auth.example"
 AUD = "https://mailbox.example/mcp"
 ALLOWED = frozenset({"john@rkroll.com"})
+
+
+def raw_token(header):
+    """A token built by hand, for headers PyJWT refuses to encode."""
+    def b64(obj):
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).rstrip(b"=").decode()
+
+    return f"{b64(header)}.{b64({'iss': ISS, 'aud': AUD, 'sub': 'john@rkroll.com'})}.c2ln"
 
 
 def jwk(private, kid):
