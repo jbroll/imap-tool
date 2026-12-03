@@ -6,8 +6,10 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
-from imap_tool import mcp_server, remote_server
-from imap_tool.remote_server import READ_TOOLS, ServeConfig, build_app
+from imap_tool import mcp_server
+from imap_tool.client import ImapClient
+from imap_tool.connection import ImapConfig
+from imap_tool.remote_server import ServeConfig, build_app
 
 from .conftest import AUD, ISS
 
@@ -37,9 +39,7 @@ def cfg():
 
 class FakeClient:
     def __init__(self):
-        self.set_seen = False
         self.in_list = False
-        self.max_concurrent = 0
 
     def list_folders(self):
         assert not self.in_list, "list_folders entered concurrently"
@@ -49,9 +49,6 @@ class FakeClient:
             return ["INBOX"]
         finally:
             self.in_list = False
-
-    def fetch_email(self, uid, folder, max_body_chars=None, include_attachments=True):
-        return {"uid": uid, "folder": folder, "subject": "hi", "body": "x", "attachments": [], "flags": []}
 
 
 @pytest.fixture
@@ -160,12 +157,32 @@ def test_public_host_not_421(http, make_token):
     assert r.status_code != 421
 
 
-def test_read_email_does_not_set_seen(http, make_token, fake):
+class RecordingConnection:
+    def __init__(self):
+        self.fetched = []
+
+    def select_folder(self, folder):
+        return {}
+
+    def fetch(self, uids, items):
+        self.fetched.extend(items)
+        return {uid: {b"BODY[]": MESSAGE, b"FLAGS": ()} for uid in uids}
+
+
+MESSAGE = b"From: a@example.com\r\nTo: b@example.com\r\nSubject: hi\r\nMessage-ID: <m@x>\r\n\r\nbody\r\n"
+
+
+def test_read_email_does_not_set_seen(http, make_token, monkeypatch):
+    conn = RecordingConnection()
+    client = ImapClient(ImapConfig())
+    client._client = conn
+    monkeypatch.setattr(mcp_server, "_client", client)
     m = Mcp(http, make_token())
     m.initialize()
     result = m.call("tools/call", {"name": "read_email", "arguments": {"folder": "INBOX", "uid": 7}})
     assert result["result"]["isError"] is False
-    assert fake.set_seen is False
+    assert any(item.startswith("BODY.PEEK[") for item in conn.fetched)
+    assert not any(item.startswith(("BODY[", "RFC822")) for item in conn.fetched)
 
 
 def test_imap_failure_is_error_result(http, make_token, fake, monkeypatch):
