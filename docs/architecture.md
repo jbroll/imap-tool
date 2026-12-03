@@ -36,7 +36,7 @@ simple-oauth derives a per-user key `K = HKDF-SHA256(master secret, salt "simple
 - `id = base64url(HMAC-SHA256(K, "imap-tool credential id v1"))`, so the table names no one and a row can be found only with `K` in hand
 - the row's AES-256-GCM key is `HKDF-SHA256(K, salt "imap-tool credential v1")`, over the JSON `{server, username, password}`, with `id` as AAD
 
-A copy of the database, even together with `RESOURCE_KEY_JWK`, decrypts nothing without a user's access token. Root on a host that runs both imap-tool and simple-oauth can read everything, since the master secret is there too. Moving the services to separate hosts closes that without a protocol change. Rotating either the master secret or the resource key makes every row unreadable, and each user enters their login again.
+A copy of the database, even together with `RESOURCE_KEY_JWK`, decrypts nothing without a user's access token. Root on a host that runs both imap-tool and simple-oauth can read everything, since the master secret is there too. Moving the services to separate hosts closes that without a protocol change. A new resource key pair needs its public half in simple-oauth's `resourceKeys` at the same time, and leaves every row readable, since it only wraps `K` in transit. A new master secret changes every `K`, so every row becomes unreadable and each user enters their login again at `/setup`.
 
 `MailboxPool` keeps one connection per row `id`, each with its own lock, so one user's calls run in order and different users run in parallel. The password is read from the row only to log in. A connection unused for 300 seconds is closed when the next request arrives. There is no timer thread.
 

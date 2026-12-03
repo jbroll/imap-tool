@@ -37,7 +37,7 @@ The CLI and the stdio MCP server read `IMAP_HOST`, `IMAP_USERNAME`, `IMAP_PASSWO
 
 ### Resource key
 
-`imap-tool keygen` prints two lines of JSON with the same random `kid`. The first, the private JWK, is `RESOURCE_KEY_JWK` in `secrets.env`. The second, the public JWK, goes in simple-oauth's `deploy/config.json` under `resourceKeys`, keyed by `https://mailbox.rkroll.com/mcp`. simple-oauth then adds the user's key to every access token for this resource. A new key pair, or a new `RESOURCE_KEY_SECRET` in simple-oauth, makes every stored login unreadable, and each user enters theirs again.
+`imap-tool keygen` prints two lines of JSON with the same random `kid`. The first, the private JWK, is `RESOURCE_KEY_JWK` in `secrets.env`. The second, the public JWK, goes in simple-oauth's `deploy/config.json` under `resourceKeys`, keyed by `https://mailbox.rkroll.com/mcp`. simple-oauth then adds the user's key to every access token for this resource. A new key pair must reach both places at the same time: the private half in `RESOURCE_KEY_JWK` and the public half in `resourceKeys`. Stored logins stay readable, because the key pair only protects the user's key in transit. A new `RESOURCE_KEY_SECRET` in simple-oauth changes every user's key, so every stored login becomes unreadable and each user enters theirs again at `/setup`.
 
 ### Setup page
 
