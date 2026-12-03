@@ -106,7 +106,12 @@ def build_app(
         port=port,
         streamable_http_path="/mcp",
         token_verifier=ImapTokenVerifier(cfg.resource, cfg.issuer, allowed, keys),
-        auth=AuthSettings(issuer_url=cfg.issuer, resource_server_url=cfg.resource, required_scopes=["mcp"]),
+        auth=AuthSettings(
+            issuer_url=cfg.issuer,
+            resource_server_url=cfg.resource,
+            required_scopes=["mcp"],
+            validate_token_resource=False,
+        ),
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
             allowed_hosts=["127.0.0.1:*", "localhost:*", netloc],
