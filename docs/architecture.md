@@ -36,19 +36,28 @@ simple-oauth derives a per-user key `K = HKDF-SHA256(master secret, salt "simple
 - `id = base64url(HMAC-SHA256(K, "imap-tool credential id v1"))`, so the table names no one and a row can be found only with `K` in hand
 - the row's AES-256-GCM key is `HKDF-SHA256(K, salt "imap-tool credential v1")`, over the JSON `{server, username, password}`, with `id` as AAD
 
-A copy of the database, even together with `RESOURCE_KEY_JWK`, decrypts nothing without a user's access token. Root on a host that runs both imap-tool and simple-oauth can read everything, since the master secret is there too. Moving the services to separate hosts closes that without a protocol change. A new resource key pair needs its public half in simple-oauth's `resourceKeys` at the same time, and leaves every row readable, since it only wraps `K` in transit. A new master secret changes every `K`, so every row becomes unreadable and each user enters their login again at `/setup`.
+What each theft exposes:
+
+- The database plus `RESOURCE_KEY_JWK`: nothing. No row can be found or decrypted without a user's `K`.
+- An access token alone: read access to that user's mailbox through `/mcp` for the rest of its life, about 15 minutes. `K` stays encrypted inside `rk`.
+- An access token plus `RESOURCE_KEY_JWK`: that user's `K`, permanently, because unwrapping `rk` does not check `exp` and `K` never changes. With the database as well, that is their IMAP password.
+- The `setup` cookie is an access token, so the same applies to it. Until it expires it can also delete or replace the user's stored login through `/setup`.
+
+Root on a host that runs both imap-tool and simple-oauth can read everything, since the master secret is there too. Moving the services to separate hosts closes that without a protocol change.
+
+A new resource key pair revokes nothing. It only changes how `K` is wrapped in transit, so every row stays readable and a stolen `K` still works. Its public half must reach simple-oauth's `resourceKeys` at the same time. Tokens issued under the old `kid` get `key=None` until the client refreshes or signs in again. Only a new master secret revokes a stolen `K`: it changes every `K`, so every row becomes unreadable and each user enters their login again at `/setup`. Changing a user's IMAP password makes a stolen password useless, but a stolen `K` still decrypts any later copy of that user's row.
 
 `MailboxPool` keeps one connection per row `id`, each with its own lock, so one user's calls run in order and different users run in parallel. The password is read from the row only to log in. A connection unused for 300 seconds is closed when the next request arrives. There is no timer thread.
 
 ### Setup page
 
-`remote_setup.py` serves `/setup` on the resource's origin. It runs a browser OAuth flow against `OAUTH_ISSUER` (client `SETUP_CLIENT_ID`, PKCE S256, `prompt=login`, resource `MCP_RESOURCE_URL`) to get an access token carrying `rk`. The callback checks `state`, which lives in process memory for 600 seconds and is also bound to the browser by a `setup_state` cookie, exchanges the code, verifies the token and keeps it as the `setup` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/setup`, expiring with the token). The refresh token is dropped.
+`remote_setup.py` serves `/setup` on the resource's origin. It runs a browser OAuth flow against `OAUTH_ISSUER` (client `SETUP_CLIENT_ID`, PKCE S256, `prompt=login`, resource `MCP_RESOURCE_URL`) to get an access token carrying `rk`. The callback checks `state`, which lives in process memory for 600 seconds (at most 1000 pending, oldest dropped first) and is also bound to the browser by a `setup_state` cookie, exchanges the code, verifies the token and keeps it as the `setup` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/setup`, expiring with the token). The refresh token is dropped.
 
-The form carries a CSRF value `HMAC-SHA256(K, "imap-tool setup csrf v1")`. Saving tests the login with a 15-second timeout, then stores the row and closes that user's open connection. Every response is `no-store`, and the HTML has the CSP `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'` and no JavaScript. Setup logs only `setup=<stored|deleted|login_failed> sub=<sub>`.
+The form carries a CSRF value `HMAC-SHA256(K, "imap-tool setup csrf v1")`. Saving tests the login with a 15-second timeout, then stores the row and closes that user's open connection. Every response is `no-store`, and the HTML has the CSP `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' <OAUTH_ISSUER origin>` and no JavaScript. Browsers apply `form-action` to the redirects that follow a form post, and once the `setup` cookie expires those end at `OAUTH_ISSUER/authorize`. Setup logs only `setup=<stored|deleted|login_failed> sub=<sub>`.
 
 ### Cutover
 
-simple-oauth deploys first with `resourceKeys`. The old imap-tool ignores the extra `rk` claim, so the live connector keeps working. imap-tool deploys second, and then every user, the owner included, enters their login at `/setup`. There is no fallback to env credentials.
+simple-oauth deploys first with `resourceKeys`. The old imap-tool ignores the extra `rk` claim, so the live connector keeps working. Before imap-tool deploys, `IMAP_HOST`, `IMAP_USERNAME` and `IMAP_PASSWORD` come out of `secrets.env`, or deploy.sh keeps copying the plaintext password to `/etc/imap-tool.env`. imap-tool deploys second, and then every user, the owner included, enters their login at `/setup`. There is no fallback to env credentials. [install.md](install.md#cutover) lists the steps and checks.
 
 ## Token rules
 
@@ -83,4 +92,4 @@ The remote server registers no write tools. A security audit decides when move, 
 
 ## Startup and secrets
 
-`serve` exits naming the first missing or invalid variable, and treats an `ALLOWED_USERS` with no entries as missing, so it never starts with an empty allowlist. `secrets.env` holds `RESOURCE_KEY_JWK`. The service reads it as an environment file, one literal `KEY=value` per line. It is never loaded with a shell `.` or `source`, which would interpret `$`, backticks and quotes in a value.
+`serve` exits naming the first missing or invalid variable, including a `CREDENTIALS_DB` whose directory is missing or not writable, and treats an `ALLOWED_USERS` with no entries as missing, so it never starts with an empty allowlist. `secrets.env` holds `RESOURCE_KEY_JWK`. The service reads it as an environment file, one literal `KEY=value` per line. It is never loaded with a shell `.` or `source`, which would interpret `$`, backticks and quotes in a value.

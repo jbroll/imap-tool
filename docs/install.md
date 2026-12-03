@@ -19,7 +19,7 @@ The CLI and the stdio MCP server read `IMAP_HOST`, `IMAP_USERNAME`, `IMAP_PASSWO
 
 ### Configuration
 
-`serve` takes all settings from the environment and exits naming the first variable that is missing or invalid.
+`serve` takes all settings from the environment and exits naming the first variable that is missing or invalid. A `CREDENTIALS_DB` whose directory is missing or not writable counts as invalid.
 
 | Variable | Value |
 |---|---|
@@ -41,7 +41,7 @@ The CLI and the stdio MCP server read `IMAP_HOST`, `IMAP_USERNAME`, `IMAP_PASSWO
 
 ### Setup page
 
-`https://mailbox.rkroll.com/setup` signs the user in through `OAUTH_ISSUER`, then shows a form for the IMAP server (one of `IMAP_SERVERS`), username and password. Saving tests the login with a 15-second timeout and stores it only if it works. The page also deletes a stored login. simple-oauth fetches the client document from `/oauth/client.json` and treats it as first-party, so no consent screen appears.
+`https://mailbox.rkroll.com/setup` signs the user in through `OAUTH_ISSUER`, then shows a form for the IMAP server (one of `IMAP_SERVERS`), username and password. Saving tests the login with a 15-second timeout and stores it only if it works. The page also deletes a stored login. simple-oauth fetches the client document from `/oauth/client.json` and treats it as first-party, so no consent screen appears. A client registered through `SETUP_CLIENT_ID` gets the consent screen.
 
 ### secrets.env
 
@@ -80,7 +80,28 @@ From the repo root:
 
 `deploy.conf` sets the host, the Apache proxy rule `/:3030:/`, and the service (`serve --listen-port 3030`, restart on failure, strict systemd protection, runs as the `imap-tool` user). Strict protection makes `/var` read-only, so `BINARY_SERVICE_READ_WRITE_PATHS` opens `/var/lib/imap-tool/data` for `CREDENTIALS_DB`.
 
-Deploy simple-oauth with `resourceKeys` first. The running imap-tool ignores the extra token claim, so it keeps working until imap-tool is deployed. After the imap-tool deploy, each user, the owner included, enters their login at `/setup`.
+### Cutover
+
+1. Deploy simple-oauth with `resourceKeys`. The running imap-tool ignores the extra token claim, so it keeps working until imap-tool is deployed.
+2. Wait at least 15 minutes, so the existing connector's access token has expired and been refreshed by the new simple-oauth, then call `mailbox_summary` through the connector. It must still answer.
+3. Remove `IMAP_HOST`, `IMAP_USERNAME` and `IMAP_PASSWORD` from `secrets.env`. `serve` no longer reads them, but deploy.sh copies the whole file to `/etc/imap-tool.env`, so the plaintext password would stay on the VPS.
+4. Deploy imap-tool.
+5. On the VPS itself, fetch the setup client document. It must print the JSON metadata document:
+
+   ```bash
+   curl -s https://mailbox.rkroll.com/oauth/client.json
+   ```
+
+   simple-oauth fetches it from there, and refuses a host that resolves to a loopback or private address. If the fetch fails, register a client instead:
+
+   ```bash
+   curl -s https://auth.rkroll.com/register -H 'Content-Type: application/json' \
+     -d '{"client_name":"Mailbox setup","redirect_uris":["https://mailbox.rkroll.com/setup/callback"]}'
+   ```
+
+   Set `SETUP_CLIENT_ID` in `secrets.env` to the `client_id` it returns and deploy imap-tool again. With a registered client, simple-oauth shows a consent page at the first sign-in.
+
+6. Each user, the owner included, enters their login at `/setup`.
 
 ### Smoke checks
 
