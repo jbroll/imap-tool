@@ -2,14 +2,23 @@
 
 import contextlib
 import email
+import imaplib
 import re
 import ssl
 from datetime import date, datetime, timezone
 
-from imapclient import IMAPClient
+from imapclient import IMAPClient as _IMAPClient
 
 from .connection import ImapConfig
 from .email_utils import decode_mime_header, extract_date, parse_email
+
+
+class IMAPClient(_IMAPClient):
+    # imapclient 3.1's plain-text connection assigns IMAP4.file, a read-only property since Python 3.14.
+    def _create_IMAP4(self):
+        if self.ssl or self.stream:
+            return super()._create_IMAP4()
+        return imaplib.IMAP4(self.host, self.port, getattr(self._timeout, "connect", None))
 
 
 def _validate_folder(folder: str) -> str:

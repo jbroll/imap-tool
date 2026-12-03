@@ -1,13 +1,15 @@
 """Tests for ImapClient using a mock IMAPClient."""
 
+import socket
 import ssl
+from contextlib import closing
 from datetime import timezone
 from email.mime.text import MIMEText
 from unittest.mock import patch
 
 import pytest
 
-from imap_tool.client import ImapClient
+from imap_tool.client import IMAPClient, ImapClient
 from imap_tool.connection import ImapConfig
 
 
@@ -239,6 +241,13 @@ class TestConnectionConfig:
             _, kwargs = MockCls.call_args
             assert kwargs["ssl_context"] is None
             assert kwargs["ssl"] is False
+
+    def test_plain_text_connection_opens(self, monkeypatch):
+        ours, theirs = socket.socketpair()
+        theirs.sendall(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+        monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: ours)
+        with closing(theirs), closing(ours):
+            assert IMAPClient("127.0.0.1", port=143, ssl=False, timeout=5).welcome == b"* OK [CAPABILITY IMAP4rev1] ready"
 
 
 class TestFetchLimitClamping:
