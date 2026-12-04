@@ -1,0 +1,5 @@
+version: 2
+secret:
+  # Known-answer test vector shared with simple-oauth; its keys are used nowhere else.
+  ignored_paths:
+    - tests/fixtures/resource-key-vector.json
